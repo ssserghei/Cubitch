@@ -1,0 +1,78 @@
+"""Read-only geometry check of cad/cubitch_cube.FCStd (run with freecadcmd).
+
+Passes only if the CUBE_CHECK= line prints. Geometry against envelope dummies, not a physical fit.
+"""
+import json
+import os
+
+import FreeCAD as App
+
+try:
+    HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+except NameError:
+    HERE = os.getcwd()
+HERE = os.environ.get("CUBE_DIR", HERE)
+TARGET = os.path.join(HERE, "cad", "cubitch_cube.FCStd")
+V = App.Vector
+TOL = 1e-3
+
+doc = App.openDocument(TARGET)
+S = {o.Label: o.Shape for o in doc.Objects if hasattr(o, "Shape") and o.TypeId != "Spreadsheet::Sheet"}
+App.closeDocument(doc.Name)
+
+printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap"]
+dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "BatteryReserve", "SpeakerReserve", "AmpReserve",
+         "MicReserve", "ButtonBoard"]
+report = {}
+for name in printed:
+    s = S[name]
+    assert s.isValid() and len(s.Solids) == 1, name
+
+# The back half's snap barbs sit in pockets of the front half: they must not overlap either.
+pairs = [(a, b) for i, a in enumerate(printed) for b in printed[i + 1:]] + [(a, b) for a in printed for b in dummy]
+for a, b in pairs:
+    v = S[a].common(S[b]).Volume
+    assert v < TOL, ("overlap", a, b, round(v, 4))
+
+# Gaps that matter.
+def gap(a, b):
+    return round(S[a].distToShape(S[b])[0], 2)
+
+report["board_to_back"] = gap("Board", "CubeBack")
+report["parts_to_front"] = gap("BoardParts", "CubeFront")
+report["parts_to_back"] = gap("BoardParts", "CubeBack")
+report["display_to_retainer"] = gap("Display", "DisplayRetainer")
+report["gy_to_front"] = gap("GY521", "CubeFront")
+for r in ("BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve"):
+    report[r] = min(gap(r, "CubeBack"), gap(r, "CubeFront"))
+
+# Sweeps: the front half lifts off (+Z) except where the snap barbs catch; the GY-521 slides out
+# towards the split; the board lifts out of the back half once the front is off.
+def sweep_free(moving, fixed, step, n, ignore=0.0):
+    m = S[moving].copy()
+    worst = 0.0
+    for _ in range(n):
+        m.translate(step)
+        for f in fixed:
+            worst = max(worst, m.common(S[f]).Volume)
+    return worst
+
+board_all = S["Board"].fuse(S["BoardParts"])
+S["BoardAll"] = board_all
+report["board_lift_overlap"] = round(sweep_free("BoardAll", ["CubeBack"], V(0, 0, 1.0), 15), 4)
+report["gy_slide_overlap"] = round(sweep_free("GY521", ["CubeFront"], V(0, 0, -1.0), 24), 4)
+report["front_lift_overlap"] = round(sweep_free("CubeFront", ["CubeBack"], V(0, 0, 0.5), 20), 3)
+assert report["board_lift_overlap"] < TOL
+assert report["gy_slide_overlap"] < TOL
+# Only the two barbs (about 0.5 mm deep) may interfere while the front lifts.
+assert report["front_lift_overlap"] < 15.0, report["front_lift_overlap"]
+# The button cap must travel 0.4 mm inwards without touching the wall, and the board must reach the
+# actuators: cap flange to actuator top gap.
+press = S["ButtonCap"].copy()
+press.translate(V(0, -0.4, -0.4) * (1 / 2 ** 0.5))
+report["cap_press_overlap"] = round(press.common(S["CubeFront"]).Volume, 4)
+report["cap_to_switch"] = gap("ButtonCap", "ButtonBoard")
+report["button_board_to_front"] = gap("ButtonBoard", "CubeFront")
+assert report["cap_press_overlap"] < TOL
+assert report["cap_to_switch"] < 0.05
+print("CUBE_CHECK=" + json.dumps(report))

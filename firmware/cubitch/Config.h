@@ -64,6 +64,8 @@ enum Face : uint8_t {
   FACE_UNKNOWN = 255
 };
 
+enum Gesture : uint8_t { GESTURE_NONE, GESTURE_SHAKE, GESTURE_DICE };
+
 static inline const char *faceName(uint8_t f) {
   static const char *n[] = {"UP", "DOWN", "SIDE_A", "SIDE_B", "SIDE_C", "SIDE_D"};
   return f < FACE_COUNT ? n[f] : "?";

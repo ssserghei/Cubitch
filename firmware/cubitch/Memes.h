@@ -184,7 +184,7 @@ class Memes {
 
  private:
   enum Phase : uint8_t { SLIDE_IN, PLAY, SLIDE_OUT };
-  static constexpr int STRIP_ROWS = 32, SLIDE_STEPS = 10;
+  static constexpr int STRIP_ROWS = 8, SLIDE_STEPS = 10;  // 3.8 KB of DMA-capable (internal) RAM
   static constexpr uint32_t MIN_PLAY_MS = 3000;
   sdmmc_card_t *card = nullptr;
   bool mounted = false;

@@ -5,13 +5,16 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
 #include "Config.h"
+#include "FontU.h"
+#include "Claude.h"
 #include "Pomodoro.h"
 #include "Weather.h"
 
 class Ui {
  public:
-  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE };
+  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE, CLAUDE };
 
+  static constexpr uint16_t ORANGE = 0xFC60;
   static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2104, RED = 0xF9C7, GREEN = 0x3666,
                             BLUE = 0x3D9F, YELLOW = 0xFEA0, CYAN = 0x5F3F;
 
@@ -57,6 +60,185 @@ class Ui {
     g()->fillScreen(BLACK);
     text(l1, 100, 3, color);
     text(l2, 140, 2, GREY);
+    flush();
+  }
+
+  // Magic 8 Ball, one animation frame at time t (ms since the shake). Like the toy: a window into murky dark-blue
+  // liquid with bubbles; the die's triangular face drifts up out of the depth, dim and soft at first, turning
+  // and rocking, then settles against the window and the white answer becomes readable; after a while it
+  // sinks back. Returns false when the animation is over.
+  static constexpr uint32_t BALL_RISE = 3200, BALL_SETTLE = 900, BALL_HOLD = 5200, BALL_SINK = 1500;
+  bool drawEightBall(const char *answer, uint32_t t) {
+    const uint32_t total = BALL_RISE + BALL_SETTLE + BALL_HOLD + BALL_SINK;
+    if (t >= total) return false;
+    if (screen != MESSAGE) enter(MESSAGE);
+    const int APEX = 14, BASE = 196, HALF = 104, CY = 135;  // resting triangle; CY = its centroid
+    const uint16_t LIQUID = rgb(3, 8, 44), MURK = rgb(10, 26, 104), GLOW = rgb(24, 56, 160), BLUE = rgb(34, 72, 228), EDGE = rgb(150, 185, 255);
+
+    // 0..1: how far up the die is, and how much of the scene has faded at the end
+    float rise = t < BALL_RISE ? (float)t / BALL_RISE : 1.0f;
+    rise = 1.0f - (1.0f - rise) * (1.0f - rise) * (1.0f - rise);  // ease out
+    float sink = t > total - BALL_SINK ? (float)(t - (total - BALL_SINK)) / BALL_SINK : 0.0f;
+    float depth = (1.0f - rise) + sink;  // 0 = against the window
+    if (depth > 1) depth = 1;
+    float settle = t < BALL_RISE ? 0.0f : t < BALL_RISE + BALL_SETTLE ? (float)(t - BALL_RISE) / BALL_SETTLE : 1.0f;
+
+    // turning while it comes up, a decaying rock, a little overshoot before it rests
+    float sec = t / 1000.0f;
+    float angle = (1.0f - rise) * 1.15f + 0.20f * expf(-sec * 1.5f) * sinf(sec * 7.0f) + sink * 0.5f;
+    float scale = 0.30f + 0.70f * (1.0f - depth);
+    float bob = -5.0f * sinf(settle * PI) * (settle < 1 ? 1 : 0) + 34.0f * depth;
+
+    g()->fillScreen(LIQUID);
+    g()->fillCircle(120, 120, 114, MURK);
+    // slow clouds in the liquid
+    for (int i = 0; i < 5; i++) {
+      int x = 120 + (int)(52 * sinf(sec * (0.21f + 0.05f * i) + i * 1.9f));
+      int y = 122 + (int)(46 * cosf(sec * (0.17f + 0.04f * i) + i * 2.3f));
+      g()->fillCircle(x, y, 38 + 6 * (i % 3), mix(MURK, GLOW, 70 + 28 * i));
+    }
+    // the die face: soft halo first (looks blurred while deep), then the face itself
+    float c = cosf(angle), s = sinf(angle);
+    auto tri = [&](float grow, uint16_t color) {
+      const float px[3] = {0, -(float)HALF, (float)HALF}, py[3] = {(float)(APEX - CY), (float)(BASE - CY), (float)(BASE - CY)};
+      int x[3], y[3];
+      for (int k = 0; k < 3; k++) {
+        float fx = px[k] * scale * grow, fy = py[k] * scale * grow;
+        x[k] = 120 + lroundf(fx * c - fy * s);
+        y[k] = CY + lroundf(fx * s + fy * c + bob);
+      }
+      g()->fillTriangle(x[0], y[0], x[1], y[1], x[2], y[2], color);
+    };
+    int clear = 255 - (int)(215 * depth);  // 255 = sharp and bright
+    uint16_t face = mix(GLOW, BLUE, clear);
+    if (depth > 0.04f) {
+      tri(1.0f + 0.22f * depth, mix(MURK, face, 60));
+      tri(1.0f + 0.11f * depth, mix(MURK, face, 140));
+    }
+    tri(1.0f, face);
+    // Fog: the deeper the die, the more of it is hidden behind an ordered-dither veil of the liquid's colour.
+    if (canvas && depth > 0.03f) {
+      static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+      int level = (int)(depth * 15.0f);
+      uint16_t *fb = canvas->getBuffer();
+      for (int y = 8; y < 232; y++) {
+        int half = (int)sqrtf(114.0f * 114.0f - (y - 120) * (y - 120));
+        uint16_t *row = fb + y * 240;
+        for (int x = 120 - half; x < 120 + half; x++)
+          if (bayer[y & 3][x & 3] < level) row[x] = MURK;
+      }
+      dirty = true;
+    }
+    // bubbles drifting up, in front of everything
+    for (int i = 0; i < 14; i++) {
+      uint32_t seed = (i + 1) * 2654435761u;
+      int x = 30 + (seed >> 8) % 180;
+      int speed = 18 + (seed >> 20) % 34;  // px per second
+      int y = 236 - (int)((t * speed / 1000 + (seed >> 4) % 240) % 240);
+      x += (int)(4 * sinf(sec * 2.2f + i));
+      int r = 2 + i % 4, dx = x - 120, dy = y - 120;
+      if (dx * dx + dy * dy > 104 * 104) continue;
+      // once the die rests against the window, bubbles pass behind it
+      if (depth < 0.04f && y > APEX && y < BASE + 4 && abs(dx) < HALF * (y - APEX) / (BASE - APEX) + 5) continue;
+      g()->drawCircle(x, y, r, mix(MURK, WHITE, 150));
+      g()->drawPixel(x - r / 2, y - r / 2, WHITE);
+    }
+    if (depth < 0.04f) {  // resting against the window: crisp edge
+      g()->drawTriangle(120, APEX + (int)bob, 120 - HALF, BASE + (int)bob, 120 + HALF, BASE + (int)bob, mix(BLUE, EDGE, (int)(255 * settle)));
+    }
+    // the answer fades in while the die settles
+    if (settle > 0 && sink < 0.6f) {
+      Seg seg[5];
+      const FontU *font = &FONT_BIG;  // the biggest of the three fonts that fits
+      int lines = wrapTriangle(*font, answer, seg, 4, APEX, BASE, HALF);
+      if (!lines) { font = &FONT_MID; lines = wrapTriangle(*font, answer, seg, 5, APEX, BASE, HALF); }
+      if (!lines) { font = &FONT_SMALL; lines = wrapTriangle(*font, answer, seg, 5, APEX, BASE, HALF); }
+      if (!lines) { lines = 1; seg[0] = {0, (int)strlen(answer)}; }
+      int alpha = (int)(255 * settle) - (int)(425 * sink);
+      if (alpha > 0) {
+        uint16_t ink = mix(face, WHITE, alpha);
+        for (int l = 0; l < lines; l++) {
+          int y = BASE - 12 - (lines - l) * (font->h + 3) + (int)bob;
+          drawU(*font, 120 - widthU(*font, answer + seg[l].from, seg[l].len) / 2, y, answer + seg[l].from, seg[l].len, ink);
+        }
+      }
+    }
+    flush();
+    return true;
+  }
+
+  // Claude Code status: project, state, current tool, time in this state; a ring that spins while it
+  // works and blinks while it waits for the user. 'others' = sessions besides the one shown.
+  void showClaude(const ClaudeLink::Session &cs, int working, int waiting, uint32_t version, uint32_t now) {
+    const int SEGS = 60;
+    using CL = ClaudeLink;
+    uint16_t color = cs.state == CL::WAITING ? ORANGE : cs.state == CL::ERROR ? RED : cs.state == CL::DONE ? GREEN : CYAN;
+    if (screen != CLAUDE || version != cVersion) {
+      enter(CLAUDE);
+      cVersion = version;
+      cSecs = UINT32_MAX;
+      cPos = -1;
+      cBlink = 2;
+      g()->fillScreen(BLACK);
+      text("CLAUDE", 30, 2, GREY);
+      int len = fitU(FONT_BIG, cs.project, 176);
+      drawU(FONT_BIG, 120 - widthU(FONT_BIG, cs.project, len) / 2, 54, cs.project, len, WHITE);
+      const char *word = cs.state == CL::WAITING ? "NEEDS YOU" : cs.state == CL::ERROR ? "ERROR" : cs.state == CL::DONE ? "DONE" : "WORKING";
+      text(word, 92, 3, color);
+      const char *line = cs.state == CL::WORKING ? cs.tool : cs.note;
+      len = fitWordsU(FONT_SMALL, line, 186);
+      drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, line, len) / 2, 124, line, len, cs.state == CL::WORKING ? WHITE : GREY);
+      const char *rest = line + len;  // a second line for a long note
+      while (*rest == ' ') rest++;
+      if (*rest) {
+        len = fitU(FONT_SMALL, rest, 170);
+        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, rest, len) / 2, 124 + FONT_SMALL.h + 1, rest, len, GREY);
+      }
+      if (working + waiting > 1) {
+        char b[32];
+        snprintf(b, sizeof b, "%d working  %d waiting", working, waiting);
+        text(b, 188, 1, GREY);
+      }
+      if (cs.state == CL::DONE || cs.state == CL::ERROR)
+        for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, color);
+    }
+    uint32_t secs = (now - cs.since) / 1000;
+    if (secs != cSecs) {
+      cSecs = secs;
+      char b[12];
+      if (secs < 3600) snprintf(b, sizeof b, " %02lu:%02lu ", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
+      else snprintf(b, sizeof b, " %luh%02lu ", (unsigned long)(secs / 3600), (unsigned long)(secs / 60 % 60));
+      text(b, 162, 2, GREY, BLACK);
+    }
+    if (cs.state == CL::WORKING) {  // a bright arc runs round the ring
+      int pos = (now / 60) % SEGS;
+      if (pos != cPos) {
+        for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, (pos - i + SEGS) % SEGS < 10 ? color : DARK);
+        cPos = pos;
+      }
+    } else if (cs.state == CL::WAITING) {  // the whole ring blinks
+      int on = (now / 450) % 2;
+      if (on != cBlink) {
+        cBlink = on;
+        for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, on ? color : DARK);
+      }
+    }
+    flush();
+  }
+
+  // Dice: one face of a die, 1..6 pips. 'tilt' shifts it a little while it is still rolling.
+  void showDice(int value, int tilt = 0) {
+    enter(MESSAGE);
+    const uint16_t FELT = rgb(0, 78, 46), FELT2 = rgb(0, 60, 36), INK = rgb(20, 20, 24);
+    g()->fillScreen(FELT2);
+    g()->fillCircle(120, 120, 112, FELT);
+    int cx = 120 + tilt, cy = 120 - tilt / 2;
+    g()->fillRoundRect(cx - 72 + 5, cy - 72 + 6, 144, 144, 24, FELT2);  // shadow
+    g()->fillRoundRect(cx - 72, cy - 72, 144, 144, 24, WHITE);
+    static const int8_t pips[6][6][2] = {
+      {{0, 0}}, {{-1, -1}, {1, 1}}, {{-1, -1}, {0, 0}, {1, 1}}, {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}},
+      {{-1, -1}, {1, -1}, {0, 0}, {-1, 1}, {1, 1}}, {{-1, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {1, 1}}};
+    for (int i = 0; i < value && value <= 6; i++) g()->fillCircle(cx + pips[value - 1][i][0] * 42, cy + pips[value - 1][i][1] * 42, 14, INK);
     flush();
   }
 
@@ -192,7 +374,8 @@ class Ui {
   uint8_t rotation = 0, brightness = 80;
   bool pwm = false, pwmOld = false, lit = true, activeLow = false;
   // caches
-  int cSegs = 0, cMinute = -1;
+  int cSegs = 0, cMinute = -1, cPos = -1, cBlink = 2;
+  uint32_t cVersion = 0;
   uint32_t cSecs = 0, cUpdated = 0;
   uint16_t cColor = 0;
   uint8_t cState = 255;
@@ -207,6 +390,94 @@ class Ui {
   void flush() {
     if (canvas && dirty) tft.drawRGBBitmap(0, 0, canvas->getBuffer(), 240, 240);
     dirty = false;
+  }
+  // ---- UTF-8 text in the Latin + Cyrillic fonts (FontU.h) ----
+  static uint16_t nextCodepoint(const char *&p, const char *end) {
+    uint8_t c = *p++;
+    if (c < 0x80) return c;
+    if ((c & 0xE0) == 0xC0 && p < end) return (c & 0x1F) << 6 | (*p++ & 0x3F);
+    if ((c & 0xF0) == 0xE0 && p + 1 < end) { uint16_t r = (c & 0x0F) << 12 | (p[0] & 0x3F) << 6 | (p[1] & 0x3F); p += 2; return r; }
+    return '?';
+  }
+  static int glyphIndex(const FontU &f, uint16_t cp) {
+    int lo = 0, hi = f.count - 1;
+    while (lo <= hi) {
+      int mid = (lo + hi) / 2;
+      if (f.glyphs[mid].cp == cp) return mid;
+      if (f.glyphs[mid].cp < cp) lo = mid + 1; else hi = mid - 1;
+    }
+    return cp == '?' ? 0 : glyphIndex(f, '?');
+  }
+  static int widthU(const FontU &f, const char *s, int len) {
+    int w = 0;
+    for (const char *p = s, *end = s + len; p < end;) w += f.glyphs[glyphIndex(f, nextCodepoint(p, end))].adv;
+    return w;
+  }
+  void drawU(const FontU &f, int x, int y, const char *s, int len, uint16_t color) {
+    Adafruit_GFX *t = g();
+    for (const char *p = s, *end = s + len; p < end;) {
+      int gi = glyphIndex(f, nextCodepoint(p, end));
+      const uint32_t *rows = f.rows + gi * f.h;
+      for (int r = 0; r < f.h; r++)
+        for (uint32_t bits = rows[r], c = 0; bits; bits <<= 1, c++)
+          if (bits & 0x80000000u) t->drawPixel(x + c, y + r, color);
+      x += f.glyphs[gi].adv;
+    }
+  }
+  // How many bytes of s fit into 'room' pixels (whole characters only).
+  static int fitU(const FontU &f, const char *s, int room) {
+    int w = 0;
+    const char *p = s, *end = s + strlen(s), *ok = s;
+    while (p < end) {
+      w += f.glyphs[glyphIndex(f, nextCodepoint(p, end))].adv;
+      if (w > room) break;
+      ok = p;
+    }
+    return ok - s;
+  }
+  // Like fitU, but breaks at a space when the text does not fit as a whole.
+  static int fitWordsU(const FontU &f, const char *s, int room) {
+    int len = fitU(f, s, room);
+    if (!s[len]) return len;
+    for (int i = len; i > 0; i--) if (s[i] == ' ') return i;
+    return len;
+  }
+  // Wraps text into the lower part of the 8 Ball triangle; returns the line count or 0 when it does not fit.
+  struct Seg { int from, len; };
+  static int wrapTriangle(const FontU &f, const char *text, Seg *seg, int maxLines, int apex, int base, int half) {
+    int total = strlen(text), line = f.h + 3;
+    for (int n = 1; n <= maxLines; n++) {
+      int pos = 0;
+      bool ok = true;
+      for (int l = 0; l < n && ok; l++) {
+        int top = base - 12 - (n - l) * line;
+        int room = 2 * half * (top - apex) / (base - apex) - 12;  // triangle width where the line starts
+        int end = pos;
+        for (;;) {
+          int e = end;
+          while (e < total && text[e] == ' ') e++;
+          if (e >= total) break;
+          while (e < total && text[e] != ' ') e++;
+          if (widthU(f, text + pos, e - pos) > room) break;
+          end = e;
+        }
+        if (end == pos && pos < total) ok = false;
+        seg[l] = {pos, end - pos};
+        pos = end;
+        while (pos < total && text[pos] == ' ') pos++;
+      }
+      if (ok && pos >= total) return n;
+    }
+    return 0;
+  }
+  // Blend of two RGB565 colours: k = 0 gives a, 255 gives b.
+  static uint16_t mix(uint16_t a, uint16_t b, int k) {
+    if (k <= 0) return a;
+    if (k >= 255) return b;
+    int r = (a >> 11) + (((b >> 11) - (a >> 11)) * k) / 255;
+    int gr = (a >> 5 & 63) + (((b >> 5 & 63) - (a >> 5 & 63)) * k) / 255;
+    int bl = (a & 31) + (((b & 31) - (a & 31)) * k) / 255;
+    return r << 11 | gr << 5 | bl;
   }
   static uint16_t rgb(uint8_t r, uint8_t gr, uint8_t b) { return ((r & 0xF8) << 8) | ((gr & 0xFC) << 3) | (b >> 3); }
   void enter(Screen s) {

@@ -19,6 +19,10 @@ struct Settings {
   uint8_t volume = 40;      // 0..100
   uint8_t brightness = 80;  // 0..100
   bool blActiveLow = false;  // backlight pin polarity, see Config.h
+  String claudeIgnore, claudeAlias;  // hidden projects "a,b" and renamed ones "a=Label,b=Other"
+  String claudeToken;        // shared secret for POST /api/claude (made up on the first boot)
+  bool russian = true;       // language of the Magic 8 Ball answers
+  bool voice = true;         // offline voice commands (needs PSRAM, the model partition and the microphone)
   // Timer length per face in minutes; 0 = no timer on that face.
   uint16_t faceMinutes[FACE_COUNT] = {0, 0, 25, 5, 15, 45};
   // Screen rotation (0..3) that makes the text upright on each face.
@@ -26,6 +30,13 @@ struct Settings {
   // Accelerometer mounting: board axis for cube X/Y/Z, 1..3 = +x +y +z, negative = inverted.
   int8_t axisMap[3] = {1, 2, 3};
   uint32_t pomodoros = 0;  // finished timers, lifetime
+  // Gestures ("tune" on the console). Shake = shakeHits jolts of shakeG (g off rest) within 1.2 s -> Magic 8 Ball.
+  // Roll = rollFaces face changes within rollWindowMs, then rest -> dice. Toss = free fall of tossMs -> dice.
+  float shakeG = 0.7f;
+  uint8_t shakeHits = 4;
+  uint8_t rollFaces = 3;
+  uint16_t rollWindowMs = 2500;
+  uint16_t tossMs = 80;
 
   void load() {
     Preferences p;
@@ -37,10 +48,20 @@ struct Settings {
     volume = p.getUChar("vol", volume);
     brightness = p.getUChar("bl", brightness);
     blActiveLow = p.getBool("blpol", blActiveLow);
+    voice = p.getBool("voice", voice);
+    russian = p.getBool("ru", russian);
+    claudeToken = p.getString("ctoken", claudeToken);
+    claudeIgnore = p.getString("cignore", claudeIgnore);
+    claudeAlias = p.getString("calias", claudeAlias);
     p.getBytes("fmin", faceMinutes, sizeof faceMinutes);
     p.getBytes("frot", faceRotation, sizeof faceRotation);
     p.getBytes("axis", axisMap, sizeof axisMap);
     pomodoros = p.getULong("pomo", 0);
+    shakeG = p.getFloat("shakeG", shakeG);
+    shakeHits = p.getUChar("shakeN", shakeHits);
+    rollFaces = p.getUChar("rollN", rollFaces);
+    rollWindowMs = p.getUShort("rollMs", rollWindowMs);
+    tossMs = p.getUShort("tossMs", tossMs);
     p.end();
   }
   void save() {
@@ -53,10 +74,20 @@ struct Settings {
     p.putUChar("vol", volume);
     p.putUChar("bl", brightness);
     p.putBool("blpol", blActiveLow);
+    p.putBool("voice", voice);
+    p.putBool("ru", russian);
+    p.putString("ctoken", claudeToken);
+    p.putString("cignore", claudeIgnore);
+    p.putString("calias", claudeAlias);
     p.putBytes("fmin", faceMinutes, sizeof faceMinutes);
     p.putBytes("frot", faceRotation, sizeof faceRotation);
     p.putBytes("axis", axisMap, sizeof axisMap);
     p.putULong("pomo", pomodoros);
+    p.putFloat("shakeG", shakeG);
+    p.putUChar("shakeN", shakeHits);
+    p.putUChar("rollN", rollFaces);
+    p.putUShort("rollMs", rollWindowMs);
+    p.putUShort("tossMs", tossMs);
     p.end();
   }
 };

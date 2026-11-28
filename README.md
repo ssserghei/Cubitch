@@ -5,6 +5,56 @@ A desk cube built on the **Kvadrat 2.0** board: a weather station and a Pomodoro
 (MAX98357A amplifier + INMP441 microphone), an accelerometer for orientation, a round 240x240
 display and a web interface.
 
+## Claude Code on the cube
+
+The cube shows what Claude Code is doing, so you can look away from the terminal:
+
+| Screen | When | Signal |
+|---|---|---|
+| **WORKING** + tool name, a spinning ring | a prompt was sent, tools are running | – |
+| **NEEDS YOU**, blinking orange ring | Claude asks for permission or for input | sound at once and every 30 s for 10 min |
+| **DONE**, green ring, the last line of the answer | the turn is finished | sound |
+| **ERROR**, red ring | the turn ended with an API error | sound |
+
+The project name (folder of the session) is on top, the time in the current state below. Several sessions at once
+are counted ("2 working 1 waiting"); the screen shows the one that needs attention most. NEEDS YOU, ERROR and a
+fresh DONE take the screen even from a running Pomodoro timer (the timer keeps counting); WORKING only replaces the
+idle weather screen. The button on the cube silences the reminders.
+
+The project name is the last folder of the session's working directory. A project can be hidden or shown under
+another name: the *Hide projects* and *Rename* fields in the Claude Code block of the web page, or
+`claude ignore name,other` and `claude alias name=Label` on the console (an empty list clears it). Optional memes: events `claude_waiting`,
+`claude_done`, `claude_error`.
+
+**How it works.** Claude Code [hooks](https://code.claude.com/docs/en/hooks) run a tiny script on every event; the
+script posts the event's JSON to `http://<cube>/api/claude` with the cube's token in the `X-Cubitch-Token` header.
+The script runs in the background (`"async": true`), waits at most 2 seconds and always exits 0, so a cube that is
+off cannot slow Claude Code down.
+
+**Setup.**
+
+1. Get the token: the Claude Code block of the cube's web page, or `claude` on the console.
+2. Create `tools/claude-hooks/cubitch-hook.conf` (gitignored) with two lines:
+   ```
+   url=http://192.168.1.21
+   token=<the token>
+   ```
+   (or set the environment variables `CUBITCH_URL` and `CUBITCH_TOKEN`).
+3. Add the hooks to Claude Code settings: copy the `"hooks"` block from
+   `tools/claude-hooks/settings.windows.example.json` (PowerShell script) or `settings.unix.example.json`
+   (`cubitch-hook.sh`, needs curl; `chmod +x` it) and fix the script path in it.
+   - every project on this PC: `~/.claude/settings.json`
+   - one project only: `<project>/.claude/settings.local.json`
+4. Start a new Claude Code session (hooks are read at start). `/hooks` in Claude Code lists what is active.
+
+The web page also shows a ready block that calls `curl` directly, with this cube's address and token filled in;
+it needs no script, but an unreachable cube then shows up as a hook error in the session.
+
+Events used: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest,
+Notification, Stop, StopFailure, SessionEnd. The token only keeps other devices on the LAN from faking events;
+the connection is plain HTTP. The whole event is sent to the cube, including tool inputs; the cube keeps only the
+event name, session id, folder name, tool name and the notification / last message text.
+
 ## Using the cube
 
 **First start (Wi-Fi).** With no Wi-Fi stored, or when the stored network cannot be joined for 20 s, the cube
@@ -41,6 +91,21 @@ python tools/cubitch_tool.py --board 192.168.1.21 add media_src/officer.mp4 --ev
 `delete <event> <file>` manage what is on the cube. ffmpeg is needed: in PATH or `pip install imageio-ffmpeg`.
 Events, file format and the rest of the design: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+**Magic 8 Ball.** Shake the cube: a triangle floats up with one of the 20 classic answers, in Russian or
+English. Language and the list itself are edited in the Magic 8 Ball block of the web page (one answer per line,
+first character `+` yes, `?` maybe, `-` no; stored on the eMMC). Memes per kind: `8ball_yes`, `8ball_maybe`, `8ball_no`.
+
+**Dice.** Roll the cube across the table (three or more faces within 2.5 s, then rest) or toss it: a die rolls and
+stops on 1–6. A single flip still starts a timer; a roll never does. Memes per number: `dice_1` … `dice_6`.
+`tune` on the console shows and changes the gesture thresholds (`tune shake_g 0.9`, `tune roll_faces 4`, …).
+
+**Voice.** Offline, on the cube itself (ESP-SR): say **"Hi ESP"**, wait for the beep and the YES? screen, then one
+command in English: *start timer* (25 min), *five minutes*, *fifteen minutes*, *forty five minutes*, *stop timer*,
+*pause timer*, *resume timer*, *show weather*, *volume up*, *volume down*, *brighter*, *darker*, *show me a meme*,
+*roll the dice*, *magic ball*.
+`voice` on the console prints the state and the phrase list, `voice off` / `voice on` switches it. It needs the
+INMP441 microphone; without one the recogniser runs but hears silence. English only, the wake phrase is fixed.
+
 **Console.** Native USB serial, 115200, newline-terminated; `help` lists the commands. The web console box runs
 the same commands.
 
@@ -53,6 +118,8 @@ The hardware lives outside this repository: KiCad 10 project of the main board i
 |---|---|
 | `ARCHITECTURE.md` | Firmware design: modules, tasks, meme engine and file format, roadmap |
 | `firmware/cubitch/` | **The main firmware**: Pomodoro by flipping, weather, sound, memes from eMMC, web upload |
+| `tools/claude-hooks/` | Claude Code hook scripts (PowerShell, sh) and example settings: session status on the cube |
+| `tools/gen_font.py` | Generates the Latin + Cyrillic screen fonts (`firmware/cubitch/FontU.h`) |
 | `tools/cubitch_tool.py` | Converts video / GIF to `.cba` and uploads memes to the cube over Wi-Fi |
 | `media_src/` | Source videos and GIFs for memes (gitignored) |
 | `firmware/hello_s3/` | Minimal sanity check: prints chip, flash and PSRAM size every second |
@@ -298,11 +365,22 @@ arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,Partit
 arduino-cli upload --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,FlashMode=qio -p COM21 firmware/cubitch
 ```
 
-After the first USB flash the firmware can also be updated from the web page (Firmware block, the
-`cubitch.ino.bin` from the build folder). PSRAM is enabled (8 MB, checked on board 2 on 2026-11-28).
+PSRAM is enabled (8 MB, checked on board 2 on 2026-11-28).
 
-When flashing with esptool directly, write only the application (`write-flash 0x10000 cubitch.ino.bin`).
-The `*.merged.bin` image covers the whole flash and wipes the stored settings (Wi-Fi, faces, counters).
+The sketch has its own partition table (`firmware/cubitch/partitions.csv`): one 4.6 MB application slot and a
+3.25 MB `model` partition for the ESP-SR voice models. The firmware is about 2.4 MB. There is no second slot, so
+**the firmware is updated over USB only**.
+
+Flashing a board for the first time, or after the partition table changed (`srmodels.bin` is copied into the
+build folder by the build itself):
+
+```bash
+esptool --chip esp32s3 -p COM21 write-flash 0x8000 cubitch.ino.partitions.bin 0x10000 cubitch.ino.bin 0x4B0000 srmodels.bin
+```
+
+A blank module also needs `0x0 cubitch.ino.bootloader.bin`. After that, updates need only the application:
+`write-flash 0x10000 cubitch.ino.bin`. Do not flash `*.merged.bin` on a configured cube: it covers the whole
+flash and wipes the stored settings (Wi-Fi, faces, counters).
 
 Test sketches build the same way without `PartitionScheme`, with `PSRAM=opi`
 (`kvadrat_display` needs `PSRAM=disabled`), for example:

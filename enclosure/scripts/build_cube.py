@@ -1,0 +1,502 @@
+"""Build or rebuild the Cubitch enclosure (run with freecadcmd).
+
+Shape: a cube intersected with a sphere. Every face is a flat circle, the edges and corners are
+the sphere ("rounded cube" / dice-sphere).
+
+Coordinates: origin at the cube centre. +Z is the display face. The Kvadrat 2.0 board lies
+parallel to the display face, close to the centre plane, components up (+Z). Its USB-C edge
+touches the -Y wall. Case X = KiCad x - 51.5; case Y = BoardEdgeY + (51 - KiCad y).
+
+Parts (all printed in PETG, 0.4 nozzle, 0.2 layers, as the XIAO/Wio cases):
+- CubeBack: back half, from the back face up to the board's top surface (SplitZ). Carries the
+  ledges the board rests on, the inner lap of the joint, two snap tongues on the USB side and
+  two screw posts on the +Y side (M3 screws enter from the back face).
+- CubeFront: front half with the display window. Tabs press the board onto the ledges, rails
+  hold the GY-521 parallel to the -X face, two screw bosses take the M3 screws.
+- DisplayRetainer: ring that holds the round display in its pocket, three M2 screws.
+
+Creates enclosure/cad/cubitch_cube.FCStd on the first run. Later runs read the `Parameters`
+sheet in that document and rebuild every shape.
+"""
+import json
+import math
+import os
+
+import FreeCAD as App
+import Part
+
+try:
+    HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+except NameError:
+    HERE = os.getcwd()
+HERE = os.environ.get("CUBE_DIR", HERE)
+TARGET = os.path.join(HERE, "cad", "cubitch_cube.FCStd")
+
+V = App.Vector
+
+DEFAULTS = [
+    ("Shape", None),
+    ("CubeSize", 78.0), ("SphereDiameter", 106.0), ("Wall", 2.8),
+    ("LapHeight", 3.0), ("LapClearance", 0.15),
+    ("Board (Kvadrat 2.0, from the .kicad_pcb)", None),
+    ("BoardWidth", 66.0), ("BoardDepth", 51.0), ("BoardThickness", 1.6), ("BoardTopZ", 0.8),
+    ("BoardUsbGap", 0.3), ("BoardSideClearance", 0.2), ("BoardPress", 3.0),
+    ("UsbX", -14.3), ("UsbAboveBoard", 1.63), ("UsbMouthInset", 0.5),
+    ("UsbPlugWidth", 12.4), ("UsbPlugHeight", 6.5), ("UsbPlugClearance", 0.2), ("UsbCornerRadius", 2.0),
+    ("Display (1.28in GC9A01, 12 pin)", None),
+    ("DisplayDiameter", 35.6), ("DisplayThickness", 1.5), ("DisplayClearance", 0.2),
+    ("DisplayWindow", 33.4), ("DisplaySkin", 1.2), ("DisplayTailWidth", 14.0), ("DisplayTailLength", 4.0),
+    ("RetainerDiameter", 50.0), ("RetainerHole", 30.0), ("RetainerThickness", 3.6),
+    ("RetainerPadRadius", 21.5), ("RetainerPadDiameter", 7.0), ("RetainerPadHeight", 2.0),
+    ("M2Pilot", 1.6), ("M2Clearance", 2.3),
+    ("Joint", None),
+    ("ScrewX", 20.0), ("ScrewY", 24.0), ("ScrewPostDiameter", 10.0), ("ScrewHeadHole", 6.2),
+    ("ScrewClearance", 3.4), ("ScrewPilot", 2.5), ("ScrewPostEngage", 5.0), ("ScrewBossDepth", 12.0),
+    ("TongueWidth", 8.0), ("TongueHeight", 8.0), ("TongueThickness", 1.1), ("TongueSlit", 0.6), ("BarbHeight", 0.5),
+    ("FfcRecessWidth", 17.0), ("FfcRecessDepth", 1.0), ("FfcRecessHeight", 12.0),
+    ("GY-521 (MPU6050) - measure yours", None),
+    ("GyLength", 21.2), ("GyWidth", 16.4), ("GyThickness", 1.6), ("GyClearance", 0.3),
+    ("GyCenterY", -9.0), ("GyBottomAboveBoard", 4.0), ("GyBackGap", 2.0),
+    ("Button board (perfboard, 2 x tact 6x6x5)", None),
+    ("BtnBoardLength", 30.0), ("BtnBoardWidth", 10.0), ("BtnBoardThickness", 1.6), ("BtnSpacing", 10.0),
+    ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 25.0), ("BtnStandoff", 5.0),
+    ("BtnCapDiameter", 7.0), ("BtnCapClearance", 0.25), ("BtnFlangeDiameter", 9.0), ("BtnFlangeThickness", 1.0),
+    ("BtnFlangeGap", 0.3), ("BtnCapRecess", 0.0), ("BtnPinHole", 1.6),
+]
+
+# Top-side courtyards from Kvadrat_2.0.kicad_pcb (KiCad x0, x1, y0, y1) and an assumed height.
+# The ESP32 module uses its 18 x 25.5 body, not the antenna keep-out.
+TOP_PARTS = [
+    ("U1_ESP32", 41.0, 59.0, 1.4, 26.9, 3.2), ("U2_eMMC", 18.8, 32.3, 12.25, 27.25, 1.2),
+    ("P1_USB", 31.88, 42.52, 41.58, 51.0, 3.3), ("J1_FPC", 43.53, 59.47, 44.2, 49.8, 2.2),
+    ("J2_header", 19.16, 30.36, 47.1, 50.7, 11.0), ("J4_FTSH", 72.18, 79.55, 19.36, 29.27, 5.0),
+    ("J11_FTSH", 72.18, 79.55, 8.37, 15.66, 5.0), ("SW1", 73.65, 80.35, 35.05, 44.15, 6.0),
+    ("SW2", 21.65, 28.35, 35.05, 44.15, 6.0), ("U4_LDO", 65.34, 72.34, 34.62, 45.73, 2.5),
+    ("U3", 35.6, 39.0, 35.1, 39.2, 1.3), ("Q1", 46.6, 50.0, 35.48, 39.32, 1.3),
+    ("D1", 79.17, 80.63, 0.43, 3.39, 1.0), ("D2", 80.86, 82.33, 0.43, 3.39, 1.0), ("D3", 82.56, 84.03, 0.43, 3.39, 1.0),
+    ("R26", 79.17, 80.63, 6.45, 9.4, 1.0), ("R27", 80.87, 82.33, 6.45, 9.4, 1.0), ("R28", 82.57, 84.03, 6.45, 9.4, 1.0),
+    ("C6", 70.42, 73.38, 47.57, 49.03, 1.0), ("C7", 70.42, 73.38, 45.92, 47.38, 1.0),
+    ("R1", 30.17, 31.63, 43.12, 46.08, 1.0), ("C12", 30.17, 31.63, 39.92, 42.88, 1.0),
+    ("R13", 55.77, 57.23, 30.12, 33.08, 1.0), ("R6", 57.47, 58.93, 30.12, 33.08, 1.0),
+    ("R23", 24.72, 27.68, 31.77, 33.23, 1.0), ("C8", 66.07, 69.03, 32.57, 34.03, 1.0),
+    ("R12", 41.98, 44.94, 27.77, 29.23, 1.0), ("R3", 32.47, 33.93, 32.22, 35.18, 1.0),
+    ("R2", 30.77, 32.23, 32.22, 35.18, 1.0), ("R11", 69.57, 71.03, 15.02, 17.98, 1.0),
+    ("R7", 80.17, 81.63, 15.02, 17.98, 1.0), ("C22", 81.97, 83.43, 15.02, 17.98, 1.0),
+    ("C1", 36.17, 37.63, 7.9, 10.87, 1.0), ("C2", 38.07, 39.53, 7.9, 10.87, 1.0),
+    ("R10", 44.47, 45.93, 36.03, 38.99, 1.0),
+]
+BOTTOM_PARTS = [  # caps under the eMMC
+    ("C3", 25.64, 28.61, 21.77, 23.23), ("C5", 26.09, 29.05, 13.87, 15.33), ("C10", 27.77, 29.23, 18.25, 21.21),
+    ("C9", 21.97, 23.43, 16.75, 19.71), ("C11", 27.92, 30.88, 15.47, 16.93), ("C4", 22.54, 25.5, 21.77, 23.23),
+]
+
+
+def sheet_values(doc):
+    found = doc.getObjectsByLabel("Parameters")
+    if found:
+        sheet = found[0]
+    else:
+        sheet = doc.addObject("Spreadsheet::Sheet", "Parameters")
+        sheet.Label = "Parameters"
+    row = 1
+    while sheet.getContents("A%d" % row):
+        row += 1
+    for name, value in DEFAULTS:
+        if value is None:
+            if not any(sheet.getContents("A%d" % r) == name for r in range(1, row)):
+                sheet.set("A%d" % row, name)
+                row += 1
+        elif not sheet.getCellFromAlias(name):
+            sheet.set("A%d" % row, name)
+            sheet.set("B%d" % row, str(value))
+            sheet.setAlias("B%d" % row, name)
+            row += 1
+    doc.recompute()
+    values = {}
+    for name, value in DEFAULTS:
+        if value is not None:
+            got = sheet.get(name)
+            values[name] = float(getattr(got, "Value", got))
+    return values
+
+
+def box(x0, x1, y0, y1, z0, z1):
+    x0, x1 = sorted((x0, x1))
+    y0, y1 = sorted((y0, y1))
+    z0, z1 = sorted((z0, z1))
+    return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
+
+
+def cyl(r, z0, z1, x=0.0, y=0.0):
+    return Part.makeCylinder(r, z1 - z0, V(x, y, z0), V(0, 0, 1))
+
+
+def rounded_cube(half, radius):
+    return Part.makeBox(2 * half, 2 * half, 2 * half, V(-half, -half, -half)).common(Part.makeSphere(radius))
+
+
+class Geo:
+    def __init__(self, p):
+        self.p = p
+        a = p["CubeSize"] / 2.0
+        t = p["Wall"]
+        rs = p["SphereDiameter"] / 2.0
+        self.a, self.t, self.rs = a, t, rs
+        self.q = a - t                      # inner wall plane
+        self.zs = p["BoardTopZ"]            # split plane = board top surface
+        self.zb = self.zs - p["BoardThickness"]
+        self.edge_y = -(self.q - p["BoardUsbGap"])
+        self.gap_x = self.q - p["BoardWidth"] / 2.0
+        self.face_r = math.sqrt(rs * rs - a * a)
+        self.inner_face_r = math.sqrt((rs - t) ** 2 - self.q ** 2)
+        self.outer = rounded_cube(a, rs)
+        self.inner = rounded_cube(self.q, rs - t)
+
+    def kx(self, x):
+        return x - 51.5
+
+    def ky(self, y):
+        return self.edge_y + (self.p["BoardDepth"] - y)
+
+    # Wall features: n = distance inward from the inner wall plane, s = along the wall.
+    def to3(self, side, n, s, z):
+        q = self.q
+        return {"-X": V(-q + n, s, z), "+X": V(q - n, s, z), "-Y": V(s, -q + n, z), "+Y": V(s, q - n, z)}[side]
+
+    def wall_prism(self, side, prof, s0, s1):
+        pts = [self.to3(side, n, s0, z) for n, z in prof]
+        face = Part.Face(Part.makePolygon(pts + [pts[0]]))
+        axis = V(0, 1, 0) if "X" in side else V(1, 0, 0)
+        return face.extrude(axis * (s1 - s0))
+
+
+def shells(g):
+    p = g.p
+    c, h = p["LapClearance"], p["LapHeight"]
+    big = 4 * g.a
+    below = box(-big, big, -big, big, -big, g.zs)
+    above = box(-big, big, -big, big, g.zs, big)
+    lap_slab = box(-big, big, -big, big, g.zs, g.zs + h)
+    shell = g.outer.cut(g.inner)
+    mid = rounded_cube(g.a - g.t / 2.0, g.rs - g.t / 2.0)
+    mid_c = rounded_cube(g.a - g.t / 2.0 - c, g.rs - g.t / 2.0 - c)
+    back = shell.common(below).fuse(mid_c.cut(g.inner).common(lap_slab))
+    front = shell.common(above).cut(mid.common(lap_slab))
+    return back, front
+
+
+def back_features(g, back):
+    """Ledges under the board, edge stops, snap tongues, screw posts."""
+    p = g.p
+    zs, zb = g.zs, g.zb - 0.02
+    gx, gy = g.gap_x, p["BoardUsbGap"]
+    sc = p["BoardSideClearance"]
+    adds = []
+    # Ledges on the X walls: a lip beside the board edge and a shelf under it, 45 deg below.
+    for side in ("-X", "+X"):
+        lip = gx - sc
+        shelf = gx + 2.0
+        prof = [(-1.5, zs - 0.2), (lip, zs - 0.2), (lip, zb), (shelf, zb), (shelf, zb - 1.2),
+                (-1.5, zb - 1.2 - (shelf + 1.5))]
+        for y in (3.0, 24.0, 44.0):
+            s = g.ky(y)
+            adds.append(g.wall_prism(side, prof, s - 3.0, s + 3.0))
+        # Stop beyond the antenna edge (KiCad y = 0): keeps the board against the USB wall.
+        s0 = g.ky(0.0) + sc
+        prof_stop = [(-1.5, zs - 0.2), (gx + 3.5, zs - 0.2), (gx + 3.5, zb - 1.2), (-1.5, zb - 1.2 - (gx + 5.0))]
+        adds.append(g.wall_prism(side, prof_stop, s0, s0 + 2.5))
+    # Ledges on the USB wall.
+    shelf = gy + 2.0
+    prof = [(-1.5, zb), (shelf, zb), (shelf, zb - 1.2), (-1.5, zb - 1.2 - (shelf + 1.5))]
+    for x in (65.0, 22.0, 80.0):
+        s = g.kx(x)
+        adds.append(g.wall_prism("-Y", prof, s - 3.0, s + 3.0))
+    # Snap tongues on the USB wall, free between two slits cut into the inner lap.
+    c, h, b = p["LapClearance"], p["LapHeight"], p["BarbHeight"]
+    t_in = -g.t / 2.0 + c
+    t_out = t_in + p["TongueThickness"]
+    th = p["TongueHeight"]
+    zbarb = zs + th - 2.0
+    cuts = []
+    for xc in tongue_xs(g):
+        w = p["TongueWidth"] / 2.0
+        prof_t = [(t_in, zs), (t_out, zs), (t_out, zs + th), (t_in, zs + th)]
+        adds.append(g.wall_prism("-Y", prof_t, xc - w, xc + w))
+        barb = [(t_in + 0.01, zbarb - 1.5), (t_in - b, zbarb), (t_in + 0.01, zbarb + 1.5)]
+        adds.append(g.wall_prism("-Y", barb, xc - w + 0.5, xc + w - 0.5))
+        sl = p["TongueSlit"]
+        for s0 in (xc - w - sl, xc + w):
+            cuts.append(g.wall_prism("-Y", [(-g.t / 2.0 - 0.1, zs + 0.01), (0.5, zs + 0.01), (0.5, zs + h + 1),
+                                             (-g.t / 2.0 - 0.1, zs + h + 1)], s0, s0 + sl))
+    # Screw posts from the back face; counterbore for the head from outside.
+    posts = []
+    for sx in (-1, 1):
+        x, y = sx * p["ScrewX"], p["ScrewY"]
+        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, -g.q - 1.0, zs, x, y))
+        posts.append((x, y))
+    for f in adds:
+        back = back.fuse(f.common(g.outer))
+    for f in cuts:
+        back = back.cut(f)
+    for x, y in posts:
+        back = back.cut(cyl(p["ScrewHeadHole"] / 2.0, -g.a - 1, zs - p["ScrewPostEngage"], x, y))
+        back = back.cut(cyl(p["ScrewClearance"] / 2.0, -g.a - 1, zs + 1, x, y))
+    return back
+
+
+def tongue_xs(g):
+    return (26.0, -27.0)
+
+
+def front_features(g, front):
+    p = g.p
+    zs = g.zs
+    c, h = p["LapClearance"], p["LapHeight"]
+    mid = -g.t / 2.0 + 0.01
+    adds, cuts = [], []
+    # Tabs that press the board onto the ledges; 45 deg chamfer at the top end (prints face down).
+    def tab(side, s, width, reach, height=8.0):
+        prof = [(c, zs), (reach, zs), (reach, zs + height), (mid, zs + height + reach - mid),
+                (mid, zs + h), (c, zs + h)]
+        adds.append(g.wall_prism(side, prof, s - width / 2.0, s + width / 2.0))
+    gx, gy, press = g.gap_x, p["BoardUsbGap"], p["BoardPress"]
+    tab("-X", g.ky(8.0), 8.0, gx + press)
+    tab("+X", g.ky(28.5), 8.0, gx + press)
+    tab("+X", g.ky(5.0), 2.6, gx + press)
+    tab("-Y", g.kx(65.0), 8.0, gy + press)
+    # Slots and barb pockets for the back half's snap tongues.
+    b = p["BarbHeight"]
+    th = p["TongueHeight"]
+    zbarb = zs + th - 2.0
+    t_in = -g.t / 2.0
+    for xc in tongue_xs(g):
+        w = p["TongueWidth"] / 2.0 + c
+        cuts.append(g.wall_prism("-Y", [(t_in, zs - 0.1), (1.0, zs - 0.1), (1.0, zs + th + c), (t_in, zs + th + c)],
+                                 xc - w, xc + w))
+        cuts.append(g.wall_prism("-Y", [(t_in + 0.01, zbarb - 1.5 - c), (t_in - b - c, zbarb),
+                                        (t_in + 0.01, zbarb + 1.5 + c)], xc - w, xc + w))
+    # GY-521 rails on the -X wall: the module stands parallel to the -X face, slides in from the split.
+    gl, gw, gt, gc = p["GyLength"], p["GyWidth"], p["GyThickness"], p["GyClearance"]
+    yc = p["GyCenterY"]
+    z0 = zs + p["GyBottomAboveBoard"]
+    z_top = z0 + gl + gc
+    n0 = p["GyBackGap"]
+    n1 = n0 + gt + gc
+    depth = n1 + 1.5
+    rail = [(-1.5, z0), (depth, z0), (depth, z_top + 2.0), (-1.5, z_top + 2.0 + depth + 1.5)]
+    half_in = gw / 2.0 - 1.0
+    half_out = gw / 2.0 + gc / 2.0 + 2.5
+    adds.append(g.wall_prism("-X", rail, yc - half_out, yc - half_in))
+    adds.append(g.wall_prism("-X", rail, yc + half_in, yc + half_out))
+    cuts.append(g.wall_prism("-X", [(n0, z0 - 1), (n1, z0 - 1), (n1, z_top), (n0, z_top)],
+                             yc - gw / 2.0 - gc / 2.0, yc + gw / 2.0 + gc / 2.0))
+    # Screw bosses: columns from the front face down to the split, pilot hole for M3.
+    for sx in (-1, 1):
+        x, y = sx * p["ScrewX"], p["ScrewY"]
+        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, zs, g.q + 1.0, x, y))
+        cuts.append(cyl(p["ScrewPilot"] / 2.0, zs - 1, zs + p["ScrewBossDepth"], x, y))
+    # Display: window with a 45 deg chamfer outside, pocket for the glass and its FPC tail.
+    win = p["DisplayWindow"] / 2.0
+    skin = p["DisplaySkin"]
+    cuts.append(cyl(win, g.a - skin - 1, g.a + 1))
+    cuts.append(Part.makeCone(win, win + skin + 0.5, skin + 0.5, V(0, 0, g.a - skin), V(0, 0, 1)))
+    rp = p["DisplayDiameter"] / 2.0 + p["DisplayClearance"]
+    z_face = g.a - skin
+    cuts.append(cyl(rp, g.q - 1.0, z_face))
+    tw = p["DisplayTailWidth"] / 2.0
+    cuts.append(box(-tw, tw, 0, -(rp + p["DisplayTailLength"]), g.q - 1.0, z_face))
+    # Pads for the retainer screws.
+    for ang in (90, 210, 330):
+        x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
+        y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
+        adds.append(cyl(p["RetainerPadDiameter"] / 2.0, g.q - p["RetainerPadHeight"], g.q + 0.5, x, y))
+        cuts.append(cyl(p["M2Pilot"] / 2.0, g.q - p["RetainerPadHeight"] - 1, g.a - 0.8, x, y))
+    b_adds, b_cuts = button_features(g)
+    adds += b_adds
+    cuts += b_cuts
+    for f in adds:
+        front = front.fuse(f.common(g.outer))
+    for f in cuts:
+        front = front.cut(f)
+    return front
+
+
+def common_cuts(g, part):
+    """Openings through both halves: USB-C, FFC recess."""
+    p = g.p
+    cl = p["UsbPlugClearance"]
+    w = p["UsbPlugWidth"] + 2 * cl
+    hgt = p["UsbPlugHeight"] + 2 * cl
+    zc = g.zs + p["UsbAboveBoard"]
+    hole = Part.makeBox(w, 12.0, hgt, V(p["UsbX"] - w / 2.0, -g.a - 6.0, zc - hgt / 2.0))
+    r = min(p["UsbCornerRadius"], hgt / 2.0 - 0.01)
+    hole = hole.makeFillet(r, [e for e in hole.Edges if abs(e.tangentAt(e.FirstParameter).y) > 0.99])
+    part = part.cut(hole)
+    fw = p["FfcRecessWidth"] / 2.0
+    xc = g.kx(51.5)
+    part = part.cut(g.wall_prism("-Y", [(-p["FfcRecessDepth"], g.zs - 0.5), (0.5, g.zs - 0.5),
+                                        (0.5, g.zs + p["FfcRecessHeight"]),
+                                        (-p["FfcRecessDepth"], g.zs + p["FfcRecessHeight"])], xc - fw, xc + fw))
+    return part
+
+
+def retainer(g):
+    p = g.p
+    z1 = g.q
+    z0 = z1 - p["RetainerThickness"]
+    ring = cyl(p["RetainerDiameter"] / 2.0, z0, z1).cut(cyl(p["RetainerHole"] / 2.0, z0 - 1, z1 + 1))
+    tw = p["DisplayTailWidth"] / 2.0 + 0.5
+    ring = ring.cut(box(-tw, tw, 0, -p["RetainerDiameter"], z0 - 1, z1 + 1))
+    for ang in (90, 210, 330):
+        x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
+        y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
+        ring = ring.cut(cyl(p["RetainerPadDiameter"] / 2.0 + 0.3, z1 - p["RetainerPadHeight"] - 0.2, z1 + 1, x, y))
+        ring = ring.cut(cyl(p["M2Clearance"] / 2.0, z0 - 1, z1 + 1, x, y))
+    return ring.removeSplitter()
+
+
+def dummies(g):
+    p = g.p
+    d = {}
+    hw = p["BoardWidth"] / 2.0
+    d["Board"] = box(-hw, hw, g.edge_y, g.edge_y + p["BoardDepth"], g.zb, g.zs)
+    comps = None
+    for name, x0, x1, y0, y1, hgt in TOP_PARTS:
+        b = box(g.kx(x0), g.kx(x1), g.ky(y0), g.ky(y1), g.zs, g.zs + hgt)
+        comps = b if comps is None else comps.fuse(b)
+    for name, x0, x1, y0, y1 in BOTTOM_PARTS:
+        comps = comps.fuse(box(g.kx(x0), g.kx(x1), g.ky(y0), g.ky(y1), g.zb - 0.9, g.zb))
+    d["BoardParts"] = comps
+    # USB-C plug path from the receptacle mouth out through the wall.
+    zc = g.zs + p["UsbAboveBoard"]
+    mouth = g.ky(p["BoardDepth"] - p["UsbMouthInset"])
+    # Overmold outside the board edge, with rounded corners like a real plug.
+    pw, ph = p["UsbPlugWidth"] / 2.0, p["UsbPlugHeight"] / 2.0
+    plug = box(p["UsbX"] - pw, p["UsbX"] + pw, g.edge_y - 0.05, -g.a - 20, zc - ph, zc + ph)
+    plug = plug.makeFillet(p["UsbCornerRadius"] - p["UsbPlugClearance"],
+                           [e for e in plug.Edges if abs(e.tangentAt(e.FirstParameter).y) > 0.99])
+    d["UsbPlug"] = plug.fuse(box(p["UsbX"] - 4.2, p["UsbX"] + 4.2, mouth, g.edge_y, zc - 1.3, zc + 1.3))
+    # Display glass with its tail.
+    rd = p["DisplayDiameter"] / 2.0
+    z_face = g.a - p["DisplaySkin"]
+    d["Display"] = cyl(rd, z_face - p["DisplayThickness"], z_face).fuse(
+        box(-5, 5, -rd + 1, -rd - 2.5, z_face - p["DisplayThickness"], z_face))
+    # GY-521 in its rails.
+    n0 = p["GyBackGap"] + p["GyClearance"] / 2.0
+    z0 = g.zs + p["GyBottomAboveBoard"] + 0.1
+    yc = p["GyCenterY"]
+    d["GY521"] = box(-g.q + n0, -g.q + n0 + p["GyThickness"], yc - p["GyWidth"] / 2.0, yc + p["GyWidth"] / 2.0,
+                     z0, z0 + p["GyLength"]).fuse(
+        box(-g.q + n0 + p["GyThickness"], -g.q + n0 + p["GyThickness"] + 2.5, yc - 5, yc + 5, z0 + 6, z0 + 12))
+    # Reserves for parts that come later.
+    d["BatteryReserve"] = box(-25, 25, -19, 15, -g.q + 0.5, -g.q + 10.5)            # LiPo 103450: 10 x 34 x 50
+    d["SpeakerReserve"] = Part.makeCylinder(10.0, 4.0, V(g.q - 0.5, 0.0, 22.0), V(-1, 0, 0))   # 20 mm speaker
+    d["AmpReserve"] = box(-9.5, 9.5, g.q - 5.0, g.q - 1.0, 4.0, 22.0)               # MAX98357A breakout
+    d["MicReserve"] = Part.makeCylinder(7.0, 3.0, V(g.q - 0.5, 20.0, 20.0), V(-1, 0, 0))  # INMP441 board
+    return d
+
+
+# Button board: a hand-wired perfboard with two 6 x 6 tact switches, under the sphere zone on the
+# edge between the display face (+Z) and the +Y face. The sphere zones never touch the table, so
+# the cube can lie on any face without pressing a button. User button (IO38) under a printed cap,
+# Reset under a pin hole. Local frame: X along the edge, Y across it, Z out along (0, 1, 1).
+def button_frame():
+    s = 1.0 / math.sqrt(2.0)
+    m = App.Matrix(1, 0, 0, 0, 0, s, s, 0, 0, -s, s, 0, 0, 0, 0, 1)
+    return App.Placement(m)
+
+
+def button_levels(g):
+    p = g.p
+    x_cap = -p["BtnSpacing"] / 2.0
+    r_in = math.sqrt((g.rs - g.t) ** 2 - x_cap ** 2)          # inner sphere over the cap axis
+    # Flat flange under a curved wall: its outer edge is the tightest point.
+    # Near the edge the inner wall is also bounded by the two inner face planes (a V along the edge).
+    rf = p["BtnFlangeDiameter"] / 2.0
+    r_edge = math.sqrt((g.rs - g.t) ** 2 - (abs(x_cap) + rf) ** 2)
+    r_planes = math.sqrt(2.0) * g.q - rf
+    flange_top = min(r_in, r_edge, r_planes) - p["BtnFlangeGap"]
+    act_top = flange_top - p["BtnFlangeThickness"]
+    board_top = act_top - p["BtnSwitchHeight"]
+    return x_cap, flange_top, act_top, board_top
+
+
+def placed(shape):
+    s = shape.copy()
+    s.Placement = button_frame().multiply(s.Placement)
+    return s
+
+
+def button_features(g):
+    """Additions and cuts for the front half."""
+    p = g.p
+    x_cap, flange_top, act_top, board_top = button_levels(g)
+    adds, cuts = [], []
+    hs = p["BtnScrewSpacing"] / 2.0
+    # Standoffs end 0.8 mm into the wall at their outer edge, so they never show outside.
+    so_top = math.sqrt((g.rs - g.t) ** 2 - (hs + p["BtnStandoff"] / 2.0) ** 2) + 0.8
+    for sx in (-1, 1):
+        adds.append(placed(cyl(p["BtnStandoff"] / 2.0, board_top, so_top, sx * hs, 0)))
+        cuts.append(placed(cyl(p["M2Pilot"] / 2.0, board_top - 1, board_top + 5.0, sx * hs, 0)))
+    cuts.append(placed(cyl(p["BtnCapDiameter"] / 2.0 + p["BtnCapClearance"], board_top + 2, g.rs + 2, x_cap, 0)))
+    cuts.append(placed(cyl(p["BtnPinHole"] / 2.0, board_top + 2, g.rs + 2, -x_cap, 0)))
+    return adds, cuts
+
+
+def button_cap(g):
+    p = g.p
+    x_cap, flange_top, act_top, board_top = button_levels(g)
+    cap = cyl(p["BtnCapDiameter"] / 2.0, act_top, g.rs + 1, x_cap, 0).fuse(
+        cyl(p["BtnFlangeDiameter"] / 2.0, act_top, flange_top, x_cap, 0))
+    rec = p["BtnCapRecess"]
+    cap = placed(cap).common(rounded_cube(g.a - rec, g.rs - rec))
+    return cap.removeSplitter()
+
+
+def button_dummies(g):
+    p = g.p
+    x_cap, flange_top, act_top, board_top = button_levels(g)
+    l, w, t = p["BtnBoardLength"] / 2.0, p["BtnBoardWidth"] / 2.0, p["BtnBoardThickness"]
+    board = box(-l, l, -w, w, board_top - t, board_top)
+    for x in (x_cap, -x_cap):
+        board = board.fuse(box(x - 3.0, x + 3.0, -3.0, 3.0, board_top, board_top + 3.5))
+        board = board.fuse(cyl(1.75, board_top + 3.5, act_top, x, 0))
+    return placed(board)
+
+
+def main():
+    if os.path.exists(TARGET):
+        doc = App.openDocument(TARGET)
+    else:
+        os.makedirs(os.path.dirname(TARGET), exist_ok=True)
+        doc = App.newDocument("cubitch_cube")
+    p = sheet_values(doc)
+    g = Geo(p)
+    back, front = shells(g)
+    back = common_cuts(g, back_features(g, back)).removeSplitter()
+    front = common_cuts(g, front_features(g, front)).removeSplitter()
+    shapes = {"CubeBack": back, "CubeFront": front, "DisplayRetainer": retainer(g), "ButtonCap": button_cap(g)}
+    shapes.update(dummies(g))
+    shapes["ButtonBoard"] = button_dummies(g)
+    for label, shape in shapes.items():
+        found = doc.getObjectsByLabel(label)
+        obj = found[0] if found else doc.addObject("Part::Feature", label)
+        obj.Label = label
+        obj.Shape = shape
+    doc.recompute()
+    for label in ("CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap"):
+        part = doc.getObjectsByLabel(label)[0].Shape
+        assert part.isValid() and len(part.Solids) == 1, (label, part.isValid(), len(part.Solids))
+    if doc.FileName:
+        doc.save()
+    else:
+        doc.saveAs(TARGET)
+    App.closeDocument(doc.Name)
+    info = {"cube": p["CubeSize"], "sphere": p["SphereDiameter"], "face_circle": round(2 * g.face_r, 1),
+            "inner_face_circle": round(2 * g.inner_face_r, 1), "board_edge_y": round(g.edge_y, 2),
+            "board_side_gap": round(g.gap_x, 2), "volumes_cm3": {k: round(shapes[k].Volume / 1000, 1)
+                                                                  for k in ("CubeBack", "CubeFront", "DisplayRetainer")}}
+    print("BUILD_CUBE=" + json.dumps(info))
+
+
+main()

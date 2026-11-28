@@ -20,6 +20,13 @@ class Sound {
     return true;
   }
   bool ready() const { return ok; }
+  I2SClass &port() { return i2s; }
+  // ESP-SR wants 16-bit samples: the RX side then delivers the top 16 bits of each 32-bit slot.
+  bool setRx16(bool on) {
+    if (!ok) return false;
+    rx16 = on;
+    return i2s.configureRX(Cfg::AUDIO_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO, on ? I2S_RX_TRANSFORM_32_TO_16 : I2S_RX_TRANSFORM_NONE);
+  }
   void setVolume(uint8_t pct) { volume = pct > 100 ? 100 : pct; }
 
   void note(uint16_t hz, uint16_t ms) {
@@ -47,17 +54,18 @@ class Sound {
     int32_t peak = 0;
     size_t total = 0;
     for (int k = 0; k < 14; k++) {
-      size_t got = i2s.readBytes((char *)buf, sizeof buf) / 8;
+      size_t bytes = i2s.readBytes((char *)buf, rx16 ? sizeof buf / 2 : sizeof buf);
+      size_t got = bytes / (rx16 ? 4 : 8);  // stereo frames
       if (k < 2) continue;  // settle
       for (size_t i = 0; i < got; i++) {
-        int32_t s = buf[i * 2] >> 8;
+        int32_t s = rx16 ? ((int16_t *)buf)[i * 2] : buf[i * 2] >> 8;
         if (abs(s) > peak) peak = abs(s);
         sum += (double)s * s;
       }
       total += got;
     }
     if (!total) return false;
-    const double fs = 8388608.0;
+    const double fs = rx16 ? 32768.0 : 8388608.0;
     peakDb = peak ? 20 * log10(peak / fs) : -120;
     double rms = sqrt(sum / total);
     rmsDb = rms > 0 ? 20 * log10(rms / fs) : -120;
@@ -67,7 +75,7 @@ class Sound {
  private:
   I2SClass i2s;
   QueueHandle_t queue = nullptr;
-  bool ok = false;
+  bool ok = false, rx16 = false;
   volatile uint8_t volume = 40;
 
   static void taskEntry(void *arg) { static_cast<Sound *>(arg)->loop(); }

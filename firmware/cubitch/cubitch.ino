@@ -16,6 +16,8 @@
 #include "Ui.h"
 #include "Memes.h"
 #include "Web.h"
+#include "Voice.h"
+#include "EightBall.h"
 
 Settings settings;
 static Imu imu;
@@ -26,8 +28,14 @@ static Weather weather;
 static Ui ui;
 static Memes memes;
 static Web web(memes);
+static Voice voice;
+static ClaudeLink claude;
 
 static uint32_t lastAlarm = 0, nextPeek = 0, holdUntil = 0;
+static const char *ballMeme = nullptr;  // meme of the last 8 Ball answer, played a moment later
+static uint32_t ballMemeAt = 0, shakeFreeze = 0, ballStart = 0;
+static String ballText;       // answer being animated
+static bool ballActive = false;
 
 // ---------- memes ----------
 // Events (folder names under /emmc/memes): boot, wake, timer_start, break_start, timer_peek, timer_pause,
@@ -72,6 +80,9 @@ static void onFace(uint8_t f) {
   sound.stop();
   memes.stop();
   ui.invalidate();
+  holdUntil = 0;
+  ballMeme = nullptr;
+  ballActive = false;
   if (f == FACE_DOWN) { pomo.stop(); return; }
   if (settings.faceMinutes[f]) {
     pomo.start(settings.faceMinutes[f], millis());
@@ -139,14 +150,119 @@ static void calibratePoll() {
   calibrateEnd("CALIBRATED", "now flip me around", Ui::GREEN);
 }
 
+// ---------- Magic 8 Ball ----------
+static void eightBall() {
+  if (orient.face() == FACE_DOWN || calStep) return;
+  EightBall::Kind kind;
+  String answer = EightBall::pick(settings.russian, kind);
+  Serial.printf("8 ball: %s\r\n", answer.c_str());
+  memes.stop();
+  ui.wake();
+  static const Sound::Note chime[] = {{392, 90}, {523, 90}, {659, 90}, {784, 220}};
+  sound.play(chime, 4);
+  ballText = EightBall::upper(answer);
+  ballStart = millis();
+  ballActive = true;
+  holdUntil = 0;
+  ballMeme = EightBall::memeEvent(kind);
+  ballMemeAt = millis() + 5000;
+}
+// ---------- dice ----------
+static void rollDice() {
+  if (calStep) return;
+  int value = 1 + esp_random() % 6;
+  Serial.printf("dice: %d\r\n", value);
+  memes.stop();
+  ui.wake();
+  ballActive = false;
+  for (int i = 0; i < 9; i++) {  // it keeps tumbling for a second
+    ui.showDice(1 + esp_random() % 6, (i % 2 ? 6 : -6) * (9 - i) / 9);
+    sound.note(900 + 60 * (esp_random() % 6), 20);
+    delay(60 + i * 12);
+  }
+  ui.showDice(value);
+  static const Sound::Note fanfare[] = {{784, 80}, {1047, 160}};
+  sound.play(fanfare, 2);
+  holdUntil = millis() + 8000;
+  static char ev[] = "dice_0";
+  ev[5] = '0' + value;
+  ballMeme = ev;  // optional meme per number: events dice_1 .. dice_6
+  ballMemeAt = millis() + 3500;
+}
+
+// ---------- gestures: shake, roll, toss ----------
+// Works on the chip's own axes, so it needs no calibration.
+//   shake : settings.shakeHits jolts of settings.shakeG off rest within 1.2 s, the face staying put -> 8 Ball
+//   roll  : settings.rollFaces changes of the upper face within settings.rollWindowMs, then rest     -> dice
+//   toss  : free fall (under 0.3 g) for settings.tossMs, then rest                                   -> dice
+// A single change of face followed by rest is an ordinary flip and is left to Orientation (timers).
+static Gesture gestureDetect(const float g[3], uint32_t now) {
+  static uint32_t jolts[8] = {0}, changes[8] = {0}, lastJolt = 0, lastChange = 0, fallStart = 0, cooldown = 0;
+  static uint8_t ji = 0, ci = 0, quick = 255;
+  static bool tossed = false;
+  static float fast[3] = {0, 0, 0};
+  float m = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+  for (int i = 0; i < 3; i++) fast[i] += 0.5f * (g[i] - fast[i]);
+
+  // upper face right now, without the debounce
+  int dom = 0;
+  for (int i = 1; i < 3; i++) if (fabsf(fast[i]) > fabsf(fast[dom])) dom = i;
+  if (fabsf(fast[dom]) > 0.6f) {
+    uint8_t q = dom * 2 + (fast[dom] < 0);
+    if (q != quick) {
+      if (quick != 255) { changes[ci++ & 7] = now; lastChange = now; }
+      quick = q;
+    }
+  }
+  int recentChanges = 0;
+  for (uint32_t t : changes) if (t && now - t < settings.rollWindowMs) recentChanges++;
+
+  // free fall
+  if (m < 0.3f) { if (!fallStart) fallStart = now; }
+  else { if (fallStart && now - fallStart >= settings.tossMs) tossed = true; fallStart = 0; }
+
+  // jolts
+  bool jolt = fabsf(m - 1.0f) > settings.shakeG;
+  if (fabsf(m - 1.0f) > 0.35f) lastJolt = now;
+  if (jolt && (!jolts[(ji - 1) & 7] || now - jolts[(ji - 1) & 7] > 60)) jolts[ji++ & 7] = now;
+  int recentJolts = 0;
+  for (uint32_t t : jolts) if (t && now - t < 1200) recentJolts++;
+
+  bool moving = now - lastJolt < 500 || now - lastChange < 600 || fallStart;
+  if (recentChanges >= 2 || tossed || recentJolts >= 2) shakeFreeze = now + 900;  // no timer flips while this goes on
+  if (now < cooldown) return GESTURE_NONE;
+
+  Gesture result = GESTURE_NONE;
+  if ((recentChanges >= settings.rollFaces || tossed) && !moving) result = GESTURE_DICE;
+  else if (recentJolts >= settings.shakeHits && recentChanges < 2 && !tossed) result = GESTURE_SHAKE;
+  if (result != GESTURE_NONE) {
+    memset(jolts, 0, sizeof jolts);
+    memset(changes, 0, sizeof changes);
+    tossed = false;
+    cooldown = now + 2500;
+  } else if (tossed && !moving) tossed = false;
+  return result;
+}
+
 static void pollImu() {
   static uint32_t last = 0;
-  if (!imu.present() || millis() - last < 50) return;
+  if (!imu.present() || millis() - last < 25) return;
   last = millis();
   float g[3];
   if (!imu.read(g)) return;
-  for (int i = 0; i < 3; i++) gSmooth[i] += 0.35f * (g[i] - gSmooth[i]);
+  for (int i = 0; i < 3; i++) gSmooth[i] += 0.2f * (g[i] - gSmooth[i]);
   if (calStep) { calibratePoll(); return; }
+  switch (gestureDetect(g, millis())) {
+    case GESTURE_SHAKE: eightBall(); return;
+    case GESTURE_DICE:
+      rollDice();
+      orient.adopt(gSmooth, settings.axisMap);  // wherever it landed, no timer starts
+      if (orient.face() < FACE_COUNT) ui.setRotation(settings.faceRotation[orient.face()]);
+      shakeFreeze = millis() + 600;
+      return;
+    default: break;
+  }
+  if ((int32_t)(millis() - shakeFreeze) < 0) return;
   if (orient.update(gSmooth, settings.axisMap, millis())) onFace(orient.face());
 }
 
@@ -158,6 +274,7 @@ static void pollButton() {
     was = down;
     since = millis();
     if (!down) return;
+    if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // "I saw it": stop the reminders
     if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
       pomo.togglePause(millis());
       if (pomo.state() == Pomodoro::PAUSED) { sound.timerPause(); meme("timer_pause", true); }
@@ -174,6 +291,12 @@ static void pollButton() {
 
 static void render() {
   static uint32_t last = 0;
+  if (ballActive && !calStep && orient.face() != FACE_DOWN && !memes.playing()) {  // Magic 8 Ball: every frame, about 25 fps
+    if (millis() - last < 30) return;
+    last = millis();
+    if (!ui.drawEightBall(ballText.c_str(), millis() - ballStart)) { ballActive = false; ui.invalidate(); }
+    return;
+  }
   if (millis() - last < 100) return;
   last = millis();
   if (calStep) return;  // the calibration wizard owns the screen
@@ -183,6 +306,16 @@ static void render() {
     if ((int32_t)(millis() - holdUntil) < 0) return;
     holdUntil = 0;
     ui.invalidate();
+  }
+  // Claude Code: a session that needs the user, failed or has just finished takes the screen even from a
+  // running timer (the timer keeps counting); a working session replaces only the idle weather screen.
+  const ClaudeLink::Session *cs = claude.top(millis());
+  bool timerOn = pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED;
+  bool urgent = cs && (cs->state == ClaudeLink::WAITING || cs->state == ClaudeLink::ERROR ||
+                       (cs->state == ClaudeLink::DONE && millis() - cs->since < ClaudeLink::DONE_FRESH_MS));
+  if (cs && (urgent || (!timerOn && pomo.state() != Pomodoro::DONE))) {
+    ui.showClaude(*cs, claude.count(ClaudeLink::WORKING), claude.count(ClaudeLink::WAITING), claude.version, millis());
+    return;
   }
   switch (pomo.state()) {
     case Pomodoro::RUNNING:
@@ -195,7 +328,7 @@ static void render() {
 // ---------- console ----------
 static void printStatus(Print &out) {
   WeatherData w = weather.get();
-  out.printf("Cubitch %s | heap %u (internal %u) | PSRAM %u of %u free | uptime %lu s\r\n", CUBITCH_VERSION, ESP.getFreeHeap(),
+  out.printf("Cubitch %s built %s %s | heap %u (internal %u) | PSRAM %u of %u free | uptime %lu s\r\n", CUBITCH_VERSION, __DATE__, __TIME__, ESP.getFreeHeap(),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram(), ESP.getPsramSize(), millis() / 1000);
   out.printf("IMU: %s", imu.name());
   if (imu.present()) out.printf(" @0x%02X", imu.address());
@@ -213,8 +346,10 @@ static void printStatus(Print &out) {
   struct tm t;
   localtime_r(&now, &t);
   if (weather.timeValid()) out.printf("Time: %04d-%02d-%02d %02d:%02d:%02d\r\n", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
-  out.printf("Sound: %s, volume %u%% | brightness %u%%\r\n", sound.ready() ? "I2S ok" : "I2S FAILED", settings.volume, settings.brightness);
+  out.printf("Sound: %s, volume %u%% | brightness %u%% | voice: %s\r\n", sound.ready() ? "I2S ok" : "I2S FAILED", settings.volume,
+             settings.brightness, voice.on() ? voice.state() : voice.reason());
   memes.info(out);
+  printClaude(out);
   out.print("Faces:");
   for (int f = 0; f < FACE_COUNT; f++) out.printf("  %d %s=%umin/rot%u", f, faceName(f), settings.faceMinutes[f], settings.faceRotation[f]);
   out.print("\r\n");
@@ -232,6 +367,12 @@ static void help(Print &out) {
     "  rot <face> <0..3>           screen rotation for a face\r\n"
     "  axis <a> <b> <c>            accelerometer mounting, e.g. 'axis 1 2 3' or 'axis -2 1 3'\r\n"
     "  imu                         I2C scan + raw acceleration\r\n"
+    "  claude [clear|token <t>]    Claude Code sessions seen through the hooks / forget them / set the token\r\n"
+    "  claude ignore a,b           projects (folder names) that are never shown; empty list = show all\r\n"
+    "  claude alias a=Name,b=Other show a project under another name\r\n"
+    "  dice                        roll the dice (same as rolling or tossing the cube)\r\n"
+    "  tune [name value]           gesture thresholds: shake_g, shake_hits, roll_faces, roll_window, toss_ms\r\n"
+    "  8ball | lang ru|en          ask the Magic 8 Ball (same as shaking) / language of its answers\r\n"
     "  calibrate [cancel]          on-screen wizard: screen up, then arrow up; sets axis and rot\r\n"
     "  rotswap                     swap the rotation of the two sides that show upside down\r\n"
     "  start <minutes>             start a timer without flipping\r\n"
@@ -240,6 +381,7 @@ static void help(Print &out) {
     "  blpol 0|1                   backlight polarity: 0 HIGH = on (transistor), 1 LOW = on\r\n"
     "  test                        display test pattern for 15 s\r\n"
     "  beep | alarm | mic          sound tests\r\n"
+    "  voice [on|off]              offline voice commands: state and the phrase list\r\n"
     "  memes                       eMMC info and the meme files\r\n"
     "  memes on|off                enable / disable meme playback\r\n"
     "  play <event> [pop]          play an event's meme now, e.g. 'play timer_peek pop'\r\n");
@@ -278,6 +420,46 @@ static void handleLine(String line, Print &out) {
   } else if (cmd == "axis" && sscanf(arg.c_str(), "%d %d %d", &a, &b, &c) == 3 && abs(a) >= 1 && abs(a) <= 3 && abs(b) >= 1 && abs(b) <= 3 && abs(c) >= 1 && abs(c) <= 3) {
     settings.axisMap[0] = a; settings.axisMap[1] = b; settings.axisMap[2] = c; settings.save();
     out.printf("axis map %d %d %d\r\n", a, b, c);
+  } else if (cmd == "claude") {
+    if (arg == "clear") claude.clear();
+    else if (arg.startsWith("token ") && arg.length() > 9) { settings.claudeToken = arg.substring(6); settings.claudeToken.trim(); settings.save(); }
+    else if (arg == "ignore" || arg.startsWith("ignore ") || arg == "alias" || arg.startsWith("alias ")) {
+      bool ig = arg[0] == 'i';
+      String v = arg.substring(ig ? 6 : 5);
+      v.trim();
+      v.replace("\"", "");
+      (ig ? settings.claudeIgnore : settings.claudeAlias) = v;
+      settings.save();
+      claude.ignore = settings.claudeIgnore;
+      claude.alias = settings.claudeAlias;
+      claude.clear();  // sessions come back under the new rules with their next event
+    }
+    printClaude(out);
+  } else if (cmd == "dice") {
+    rollDice();
+    out.print("rolled\r\n");
+  } else if (cmd == "tune") {
+    float v = 0;
+    char name[16] = "";
+    if (sscanf(arg.c_str(), "%15s %f", name, &v) == 2) {
+      String n = name;
+      if (n == "shake_g" && v >= 0.2f && v <= 1.5f) settings.shakeG = v;
+      else if (n == "shake_hits" && v >= 2 && v <= 8) settings.shakeHits = v;
+      else if (n == "roll_faces" && v >= 2 && v <= 8) settings.rollFaces = v;
+      else if (n == "roll_window" && v >= 500 && v <= 10000) settings.rollWindowMs = v;
+      else if (n == "toss_ms" && v >= 40 && v <= 1000) settings.tossMs = v;
+      else { out.print("unknown name or value out of range\r\n"); return; }
+      settings.save();
+    }
+    out.printf("shake_g %.2f  shake_hits %u  roll_faces %u  roll_window %u ms  toss_ms %u\r\n", settings.shakeG, settings.shakeHits,
+               settings.rollFaces, settings.rollWindowMs, settings.tossMs);
+  } else if (cmd == "8ball") {
+    eightBall();
+    out.print("asked the ball\r\n");
+  } else if (cmd == "lang" && (arg == "ru" || arg == "en")) {
+    settings.russian = arg == "ru";
+    settings.save();
+    out.printf("8 ball answers: %s\r\n", settings.russian ? "Russian" : "English");
   } else if (cmd == "calibrate") {
     if (arg == "cancel") { if (calStep) calibrateEnd("CANCELLED", "", Ui::RED); out.print("calibration cancelled\r\n"); }
     else if (!imu.present()) out.print("no accelerometer found\r\n");
@@ -312,7 +494,19 @@ static void handleLine(String line, Print &out) {
     settings.brightness = a; settings.save(); ui.setBrightness(a);
   } else if (cmd == "beep") sound.timerStart();
   else if (cmd == "alarm") sound.timerDone();
-  else if (cmd == "mic") {
+  else if (cmd == "voice") {
+    if (arg == "on" || arg == "off") {
+      settings.voice = arg == "on";
+      settings.save();
+      if (settings.voice) voiceStart(); else voiceStop();
+    }
+    out.printf("voice: %s%s%s, wake words heard: %lu\r\n", voice.state(), voice.on() ? "" : " - ", voice.on() ? "" : voice.reason(), (unsigned long)voice.wakes());
+    if (voice.on() && arg.isEmpty())
+      out.print("say \"Hi ESP\", then: start timer | five minutes | fifteen minutes | forty five minutes | stop timer | pause timer |\r\n"
+                "resume timer | show weather | volume up | volume down | brighter | darker | show me a meme\r\n");
+  } else if (cmd == "mic") {
+    voice.pause();
+    struct Resume { ~Resume() { voice.resume(); } } resumeLater;
     float pk, rms;
     if (sound.micLevel(pk, rms)) out.printf("mic: peak %.1f dBFS, rms %.1f dBFS%s\r\n", pk, rms, pk < -110 ? "  (no signal: check SD / VDD / L-R)" : "");
     else out.print("mic: I2S not running\r\n");
@@ -340,6 +534,101 @@ static void handleLine(String line, Print &out) {
   } else out.print("unknown command or bad arguments, try help\r\n");
 }
 
+// ---------- voice ----------
+static void voiceStart() {
+  if (!settings.voice || !sound.ready()) return;
+  sound.setRx16(true);
+  if (!voice.begin(sound.port())) sound.setRx16(false);
+}
+static void voiceStop() {
+  voice.end();
+  sound.setRx16(false);
+}
+static void voiceCommand(int id) {
+  Serial.printf("voice: %s\r\n", Voice::commandName(id));
+  auto startTimer = [](int minutes) {
+    memes.stop();
+    pomo.start(minutes, millis());
+    sound.timerStart();
+    meme(minutes <= 10 ? "break_start" : "timer_start");
+    schedulePeek(true);
+  };
+  switch (id) {
+    case VoiceCmd::START_25: startTimer(25); break;
+    case VoiceCmd::START_5: startTimer(5); break;
+    case VoiceCmd::START_15: startTimer(15); break;
+    case VoiceCmd::START_45: startTimer(45); break;
+    case VoiceCmd::STOP: pomo.stop(); sound.stop(); memes.stop(); sound.timerPause(); break;
+    case VoiceCmd::PAUSE: if (pomo.state() == Pomodoro::RUNNING) { pomo.togglePause(millis()); sound.timerPause(); } break;
+    case VoiceCmd::RESUME: if (pomo.state() == Pomodoro::PAUSED) { pomo.togglePause(millis()); sound.click(); schedulePeek(false); } break;
+    case VoiceCmd::WEATHER: weather.refreshNow(); sound.click(); break;
+    case VoiceCmd::LOUDER: settings.volume = min(100, settings.volume + 20); settings.save(); sound.setVolume(settings.volume); sound.faceChanged(); break;
+    case VoiceCmd::QUIETER: settings.volume = max(0, settings.volume - 20); settings.save(); sound.setVolume(settings.volume); sound.faceChanged(); break;
+    case VoiceCmd::BRIGHTER: settings.brightness = min(100, settings.brightness + 25); settings.save(); ui.setBrightness(settings.brightness); break;
+    case VoiceCmd::DARKER: settings.brightness = max(10, settings.brightness - 25); settings.save(); ui.setBrightness(settings.brightness); break;
+    case VoiceCmd::DICE: rollDice(); break;
+    case VoiceCmd::BALL: eightBall(); break;
+    case VoiceCmd::MEME: if (!meme("voice_meme") && !meme("timer_peek", true)) sound.click(); break;
+    default: break;
+  }
+}
+static void pollVoice() {
+  int id = -1;
+  switch (voice.poll(id)) {
+    case Voice::WAKE:
+      Serial.print("voice: wake word\r\n");
+      sound.note(1320, 70);
+      if (orient.face() != FACE_DOWN && !calStep && !meme("voice_wake", true)) {
+        memes.stop();
+        ui.showMessage("YES?", "say a command", Ui::CYAN);
+        holdUntil = millis() + 7000;
+      }
+      break;
+    case Voice::COMMAND:
+      holdUntil = holdUntil ? 1 : 0;  // drop the "YES?" screen
+      ui.invalidate();
+      voiceCommand(id);
+      break;
+    case Voice::TIMEOUT:
+      Serial.print("voice: nothing recognised\r\n");
+      holdUntil = holdUntil ? 1 : 0;
+      break;
+    default: break;
+  }
+}
+
+// ---------- Claude Code ----------
+static void claudeSignal(ClaudeLink::Signal sig) {
+  if (sig == ClaudeLink::SIG_NONE || sig == ClaudeLink::SIG_CHANGED) return;
+  if (orient.face() != FACE_DOWN) ui.wake();
+  static const Sound::Note needYou[] = {{988, 110}, {0, 50}, {988, 110}, {0, 50}, {1319, 260}};
+  static const Sound::Note nudge[] = {{988, 90}, {1319, 160}};
+  static const Sound::Note finished[] = {{784, 90}, {988, 90}, {1175, 90}, {1568, 240}};
+  static const Sound::Note failed[] = {{330, 180}, {262, 320}};
+  switch (sig) {
+    case ClaudeLink::SIG_WAITING: sound.play(needYou, 5); if (!calStep) meme("claude_waiting", true); break;
+    case ClaudeLink::SIG_REMIND: sound.play(nudge, 2); if (!calStep) meme("claude_waiting", true); break;
+    case ClaudeLink::SIG_DONE: sound.play(finished, 4); if (!calStep) meme("claude_done", true); break;
+    case ClaudeLink::SIG_ERROR: sound.play(failed, 2); if (!calStep) meme("claude_error", true); break;
+    default: break;
+  }
+}
+static int webClaude(const String &body, const String &token) {
+  if (token != settings.claudeToken) return 401;
+  claudeSignal(claude.handle(body, millis()));
+  return 200;
+}
+static void printClaude(Print &out) {
+  out.printf("Claude Code: %lu events (%lu from hidden projects), token %s\r\n", (unsigned long)claude.events, (unsigned long)claude.ignored,
+             settings.claudeToken.c_str());
+  out.printf("  hidden: %s | renamed: %s\r\n", settings.claudeIgnore.length() ? settings.claudeIgnore.c_str() : "-",
+             settings.claudeAlias.length() ? settings.claudeAlias.c_str() : "-");
+  for (const ClaudeLink::Session &s : claude.sessions)
+    if (s.used)
+      out.printf("  %-10s %-24s %-8s %-14s %lus  %s\r\n", s.id, s.project, ClaudeLink::stateName(s.state), s.tool,
+                 (unsigned long)((millis() - s.since) / 1000), s.note);
+}
+
 // ---------- web hooks ----------
 static String webStatus() {
   WeatherData w = weather.get();
@@ -361,15 +650,27 @@ static String webStatus() {
     "\"timer\":{\"state\":\"%s\",\"left\":%lu,\"total\":%lu},\"pomodoros\":%lu,\"time\":\"%s\","
     "\"wifi\":{\"ssid\":\"%s\",\"online\":%s,\"ip\":\"%s\",\"rssi\":%d,\"ap\":%s,\"state\":\"%s\"},"
     "\"weather\":{\"valid\":%s,\"text\":\"%s\",\"temp\":%.1f,\"feels\":%.1f,\"hum\":%d,\"wind\":%.1f,\"tmin\":%.1f,\"tmax\":%.1f,\"rain\":%d,\"age\":%lu},"
-    "\"vol\":%u,\"bl\":%u,\"lat\":%.4f,\"lon\":%.4f,\"memes\":%s,\"emmc\":{\"ok\":%s,\"total\":%.2f,\"free\":%.2f},\"faces\":[",
+    "\"vol\":%u,\"bl\":%u,\"lat\":%.4f,\"lon\":%.4f,\"lang\":\"%s\",\"memes\":%s,\"emmc\":{\"ok\":%s,\"total\":%.2f,\"free\":%.2f},\"faces\":[",
     CUBITCH_VERSION, ESP.getFreeHeap(), millis() / 1000, orient.face(), faceName(orient.face()), imu.name(),
     pomo.stateName(), (unsigned long)pomo.leftSeconds(), (unsigned long)pomo.totalSeconds(), (unsigned long)settings.pomodoros, clock,
     ssid.c_str(), weather.online() ? "true" : "false", weather.online() ? WiFi.localIP().toString().c_str() : "", weather.online() ? WiFi.RSSI() : 0,
     (WiFi.getMode() & WIFI_AP) ? "true" : "false", weather.state(),
     w.valid ? "true" : "false", weatherText(w.code), w.temp, w.feels, w.humidity, w.wind, w.tMin, w.tMax, w.precipProb,
     (unsigned long)((millis() - w.updatedMs) / 1000),
-    settings.volume, settings.brightness, settings.lat, settings.lon, memes.enabled ? "true" : "false", emmc ? "true" : "false", total, free);
+    settings.volume, settings.brightness, settings.lat, settings.lon, settings.russian ? "ru" : "en", memes.enabled ? "true" : "false", emmc ? "true" : "false", total, free);
   String out(b, n < (int)sizeof b ? n : (int)sizeof b - 1);
+  out.remove(out.length() - 10);  // drop ,"faces":[ - the Claude block goes in front of it
+  out += ",\"claude\":{\"events\":" + String(claude.events) + ",\"token\":\"" + settings.claudeToken + "\",\"ignore\":\"" + settings.claudeIgnore +
+         "\",\"alias\":\"" + settings.claudeAlias + "\",\"sessions\":[";
+  bool first = true;
+  for (const ClaudeLink::Session &cs : claude.sessions) {
+    if (!cs.used) continue;
+    auto esc = [](const char *t) { String r; for (; *t; t++) { if (*t == '"' || *t == '\\') r += '\\'; if ((uint8_t)*t >= 0x20) r += *t; } return r; };
+    out += String(first ? "" : ",") + "{\"project\":\"" + esc(cs.project) + "\",\"state\":\"" + ClaudeLink::stateName(cs.state) + "\",\"tool\":\"" +
+           esc(cs.tool) + "\",\"note\":\"" + esc(cs.note) + "\",\"secs\":" + String((millis() - cs.since) / 1000) + "}";
+    first = false;
+  }
+  out += "]},\"faces\":[";
   for (int f = 0; f < FACE_COUNT; f++) {
     snprintf(b, sizeof b, "%s{\"name\":\"%s\",\"min\":%u,\"rot\":%u}", f ? "," : "", faceName(f), settings.faceMinutes[f], settings.faceRotation[f]);
     out += b;
@@ -399,11 +700,20 @@ static void pollConsole() {
 
 // ---------- Arduino ----------
 void setup() {
+  heap_caps_malloc_extmem_enable(256);  // anything bigger than 256 bytes goes to PSRAM: internal RAM is for Wi-Fi and ESP-SR
   Serial.begin(115200);
   pinMode(Pin::BUTTON, INPUT_PULLUP);
   pinMode(Pin::LED_B, OUTPUT);
   digitalWrite(Pin::LED_B, LOW);
   settings.load();
+  claude.ignore = settings.claudeIgnore;
+  claude.alias = settings.claudeAlias;
+  if (settings.claudeToken.isEmpty()) {
+    char t[13];
+    snprintf(t, sizeof t, "%08lx%04x", (unsigned long)esp_random(), (unsigned)(esp_random() & 0xFFFF));
+    settings.claudeToken = t;
+    settings.save();
+  }
 
   ui.begin(settings.brightness, settings.blActiveLow);
   ui.showMessage("CUBITCH", "v" CUBITCH_VERSION, Ui::CYAN);
@@ -413,17 +723,22 @@ void setup() {
   web.command = webCommand;
   web.wifi = webWifi;
   web.frame = [] { return ui.frame(); };
+  web.claude = webClaude;
+  web.ballGet = [] { return EightBall::list(settings.russian); };
+  web.ballSet = [](const String &text) { return EightBall::save(settings.russian, text); };
 
   Wire.begin(Pin::I2C_SDA, Pin::I2C_SCL, 400000);
   bool haveImu = imu.begin(Wire);
   bool haveSound = sound.begin(settings.volume);
   weather.begin();
+  voiceStart();
 
   uint32_t t = millis();
   while (!Serial && millis() - t < 1500) delay(10);
   Serial.printf("\r\n=== Cubitch %s ===\r\n", CUBITCH_VERSION);
   Serial.printf("IMU: %s%s\r\n", imu.name(), haveImu ? "" : " - flips are simulated with 'face N'");
   Serial.printf("Sound: %s\r\n", haveSound ? "I2S ok" : "I2S init FAILED");
+  Serial.printf("Voice: %s%s%s\r\n", voice.state(), voice.on() ? "" : " - ", voice.on() ? "" : voice.reason());
   if (haveEmmc) memes.info(Serial);
   else Serial.printf("eMMC: mount FAILED (%s) - memes are off\r\n", memes.error());
   if (settings.ssid.isEmpty()) Serial.print("Wi-Fi not configured: join the access point Cubitch-Setup and open http://192.168.4.1/ (or: wifi <ssid> <password>)\r\n");
@@ -454,7 +769,13 @@ void loop() {
     schedulePeek(false);
   }
   if (memes.playing() && !memes.update(ui.display())) ui.invalidate();
+  if (ballMeme && (int32_t)(millis() - ballMemeAt) >= 0) {
+    meme(ballMeme, true);
+    ballMeme = nullptr;
+  }
   pollWeatherMeme();
+  pollVoice();
+  { static uint32_t t = 0; if (millis() - t > 250) { t = millis(); claudeSignal(claude.tick(millis())); } }
   web.loop();
   render();
   delay(5);

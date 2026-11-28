@@ -8,3 +8,6 @@ media_src/
 out/
 *.cba
 __pycache__/
+tools/claude-hooks/cubitch-hook.conf
+.claude/settings.local.json
+.claude/

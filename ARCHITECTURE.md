@@ -32,7 +32,11 @@ All modules are header-only classes next to `cubitch.ino`; only the sketch knows
 | `Weather.h` | Wi-Fi + Open-Meteo + NTP in a task; the UI takes a mutex-protected snapshot | WiFi, HTTPClient |
 | `Ui.h` | screens (weather, timer, done, sleep, message), direct drawing with small caches | Adafruit_GC9A01A |
 | `Memes.h` | eMMC FAT mount (8-bit, ESP-IDF) and the `.cba` animation player | esp_vfs_fat, sdmmc |
-| `Web.h` | HTTP: meme list / upload / delete / play, mDNS `cubitch.local` | WebServer |
+| `Web.h` | HTTP: page, status JSON, console commands, memes, screen mirror, OTA, mDNS `cubitch.local` | WebServer |
+| `Claude.h` | Claude Code sessions from hook events: states, priorities, reminders (no I/O) | – |
+| `EightBall.h` | Magic 8 Ball answers: built-in lists, files on the eMMC, random pick | – |
+| `FontU.h` | generated Latin + Cyrillic bitmap fonts (two sizes) for UTF-8 text | – |
+| `Voice.h` | offline voice: wake word "Hi ESP" + English commands, events polled by the app | ESP_SR |
 | `cubitch.ino` | the app: wiring events to modules, serial console | all |
 
 ```
@@ -122,6 +126,62 @@ with `#define WIFI_SSID` / `WIFI_PASSWORD`; otherwise use the `wifi` console com
 so IO35–37 are left to the PSRAM. A build with `PSRAM=disabled` still works and then also drives the old
 backlight pin IO35. Nothing uses the PSRAM yet; it is there for a frame buffer and for ESP-SR.
 On a Moldtelecom line `cubitch.local` does not resolve from Windows; use the cube's IP.
+
+## Claude Code link
+
+`POST /api/claude` takes a Claude Code hook event as its body (the hook's own JSON) and the token in
+`X-Cubitch-Token`. `ClaudeLink` keeps up to 6 sessions keyed by `session_id`:
+
+| Event | Session state |
+|---|---|
+| SessionStart | idle |
+| UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop | working (tool name from `tool_name`) |
+| PermissionRequest; Notification `permission_prompt`, `elicitation_dialog`, `agent_needs_input` | waiting |
+| Notification `idle_prompt` | reminder |
+| Stop / StopFailure | done (with `last_assistant_message`) / error |
+| SessionEnd | removed |
+
+`handle()` and `tick()` return a signal (waiting, done, error, remind); the app turns it into sound and an optional
+meme. Reminders repeat every 30 s for 10 min while a session waits. Silence is handled by ageing: working goes
+idle after 15 min without events, done and error after 5 min, idle sessions are forgotten after 3 h.
+Screen priority: waiting > error > just finished (15 s) > working > finished. Waiting, error and a fresh done
+override the timer screen; working only replaces the idle weather screen. The Pomodoro state machine is never touched.
+
+The hook scripts (`tools/claude-hooks/`) forward stdin unchanged, run as async hooks, time out after 2 s and
+always exit 0.
+
+## Gestures
+
+`gestureDetect()` in the sketch works on the chip's own axes at 40 Hz, so it needs no calibration:
+
+- **shake** (Magic 8 Ball): `shake_hits` jolts of more than `shake_g` off 1 g within 1.2 s while the upper face stays;
+- **roll** (dice): `roll_faces` changes of the upper face within `roll_window` ms, then rest;
+- **toss** (dice): free fall (under 0.3 g) for `toss_ms`, then rest.
+
+While any of these is going on, `Orientation` is frozen, so timers neither start nor reset; after a roll the landing
+face is adopted silently. One change of face followed by rest is an ordinary flip. Thresholds are settings (`tune`).
+
+## Voice
+
+`Voice.h` wraps the Arduino `ESP_SR` library: WakeNet 9 ("Hi ESP"), then MultiNet 7 English for one command, then
+back to the wake word (a timeout does the same). The models (`srmodels.bin`, 3.34 MB) sit in the `model` flash
+partition and run from PSRAM (about 3.9 MB of it). The recogniser has three tasks of its own; its callback only
+stores an event, `pollVoice()` in the main loop turns it into the same actions the console has.
+
+Audio path: one I2S port in full duplex. TX stays 32-bit stereo for the amplifier; RX is switched to the library's
+32-to-16-bit transform, so ESP-SR gets 16-bit stereo frames with the INMP441 in the left slot (`"MN"`). The `mic`
+level test pauses recognition while it reads. There is no echo reference channel: the cube's own beeps are not
+cancelled out of the microphone signal.
+
+Commands (`VoiceCmd`): start 25 / 5 / 15 / 45 min, stop, pause, resume, weather, louder, quieter, brighter, darker,
+meme. Meme events: `voice_wake` (pop-up instead of the YES? screen) and `voice_meme`.
+
+Memory: ESP-SR takes about 120 KB of internal RAM. To leave room for Wi-Fi the sketch sends every allocation above
+256 bytes to PSRAM (`heap_caps_malloc_extmem_enable`), keeps the meme strip buffer at 8 rows and allocates the web
+buffers on demand; about 75 KB of internal RAM stays free. Flash: see the partition table next to the sketch.
+
+Limits: English commands and a fixed wake phrase only; changing either means building models with ESP-IDF.
+Recognition quality with the real microphone is not measured yet. Next: a cloud assistant as a separate module.
 
 ## Web interface
 

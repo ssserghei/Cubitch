@@ -142,6 +142,12 @@ class Orientation {
     else if (ay > Cfg::FACE_THRESHOLD_G) f = c[1] > 0 ? FACE_SIDE_C : FACE_SIDE_D;
     return candidate(f, now);
   }
+  // Takes a face over without reporting a change (used after a dice roll: landing must not start a timer).
+  void adopt(const float g[3], const int8_t axisMap[3]) {
+    Orientation probe;
+    for (int i = 0; i < 2; i++) probe.update(g, axisMap, i * (Cfg::FACE_STABLE_MS + 1));
+    if (probe.face() != FACE_UNKNOWN) stable = pending = probe.face();
+  }
   // Simulated / forced face (console).
   bool force(uint8_t f) {
     pending = f;

@@ -12,7 +12,6 @@
 #pragma once
 #include <DNSServer.h>
 #include <ESPmDNS.h>
-#include <Update.h>
 #include <WebServer.h>
 #include "Memes.h"
 
@@ -51,20 +50,32 @@ th{color:var(--mut);font-size:13px}.bar{height:8px;border-radius:4px;background:
 <button onclick="cmd('imu')">Read sensor</button></div></section>
 <section><h2>Sound and screen</h2><div class=row>Volume <input type=range id=vol min=0 max=100 onchange="cmd('vol '+this.value)">
 Brightness <input type=range id=bl min=0 max=100 onchange="cmd('bl '+this.value)"></div>
-<div class=row style="margin-top:8px"><button onclick="cmd('beep')">Beep</button><button onclick="cmd('alarm')">Alarm melody</button><button onclick="cmd('mic')">Mic level</button></div></section>
+<div class=row style="margin-top:8px"><button onclick="cmd('beep')">Beep</button><button onclick="cmd('alarm')">Alarm melody</button><button onclick="cmd('mic')">Mic level</button><button onclick="cmd('voice')">Voice commands</button></div></section>
 <section><h2>Memes <span class=tag id=emmc></span></h2><div id=memes class=mut>loading...</div>
 <div class=row><input id=ev list=evs value=timer_peek><datalist id=evs><option>boot<option>wake<option>timer_start<option>break_start<option>timer_peek
-<option>timer_pause<option>timer_done<option>weather_clear<option>weather_cloudy<option>weather_fog<option>weather_rain<option>weather_snow<option>weather_storm</datalist>
+<option>timer_pause<option>timer_done<option>weather_clear<option>weather_cloudy<option>weather_fog<option>weather_rain<option>weather_snow<option>weather_storm<option>8ball_yes<option>8ball_maybe<option>8ball_no<option>dice_1<option>dice_6<option>voice_wake<option>voice_meme</datalist>
 <input type=file id=mf accept=".cba,image/*,video/*"><button onclick=upMeme()>Convert and upload</button><label><input type=checkbox id=men onchange="cmd('memes '+(this.checked?'on':'off'))"> enabled</label></div>
 <div class=row style="margin-top:8px">size <input type=number id=csz min=16 max=240 value=240> fps <input type=number id=cfps min=1 max=30 value=12>
 from <input type=number id=cst min=0 step=0.1 value=0> s, take <input type=number id=cdur min=0.1 step=0.1 value=4> s</div>
 <div class=mut style="margin-top:6px">Pick a GIF, picture or video: it is cropped to a square, converted in the browser and uploaded.
 A size below 240 makes a smaller pop-up. Ready .cba files upload as they are.</div></section>
+<section><h2>Claude Code <span class=tag id=cst></span></h2><div id=csess class=mut>no sessions yet</div>
+<div class=row style="margin-top:8px">Hide projects <input id=cign style="flex:1" placeholder="folder names, comma separated"><button onclick="cmd('claude ignore '+cign.value)">Save</button></div>
+<div class=row style="margin-top:6px">Rename <input id=cali style="flex:1" placeholder="folder=Name, other=Other name"><button onclick="cmd('claude alias '+cali.value)">Save</button></div>
+<div class=mut style="margin-top:8px">Hooks for Claude Code settings (this cube, with its token). Paste into <code>~/.claude/settings.json</code> or a project's <code>.claude/settings.local.json</code>:</div>
+<textarea id=chook rows=6 readonly style="width:100%;margin-top:6px;font:12px/1.35 ui-monospace,monospace;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
+<div class=row style="margin-top:6px"><button onclick="navigator.clipboard&&navigator.clipboard.writeText($('chook').value);$('chook').select()">Select for copying</button>
+<button onclick="cmd('claude clear')">Forget sessions</button></div></section>
+<section><h2>Magic 8 Ball</h2><div class=row>Shake the cube to ask. Language <select id=lng onchange="ballLang(this.value)"><option value=ru>Русский<option value=en>English</select>
+<button onclick="cmd('8ball')">Shake now</button><button onclick="cmd('dice')">Roll the dice</button></div>
+<textarea id=ball rows=8 style="width:100%;margin-top:8px;font:13px/1.4 system-ui;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
+<div class=row style="margin-top:6px"><button onclick=ballSave()>Save answers</button><button onclick="$('ball').value='';ballSave()">Restore the classic 20</button></div>
+<div class=mut style="margin-top:6px">One answer per line. First character: + yes, ? maybe, - no. Memes for the three kinds go into the events 8ball_yes, 8ball_maybe, 8ball_no.</div></section>
 <div class=grid>
 <section><h2>Wi-Fi <span class=tag id=wst></span></h2><div class=row><input id=ssid placeholder=network><input id=pass type=password placeholder=password>
 <button onclick=setWifi()>Save and connect</button></div><div class=mut id=wifi style="margin-top:6px"></div></section>
-<section><h2>Firmware <span class=tag id=ver></span></h2><div class=row><input type=file id=fw accept=.bin><button onclick=upFw()>Update</button></div>
-<div class=mut id=sys style="margin-top:6px"></div></section>
+<section><h2>System <span class=tag id=ver></span></h2><div class=mut id=sys></div>
+<div class=mut style="margin-top:6px">Firmware is updated over USB.</div></section>
 </div>
 <section><h2>Console</h2><div class=row><input id=cin style="flex:1" placeholder="help" onkeydown="if(event.key=='Enter'){cmd(this.value);this.value=''}">
 <button onclick="cmd(cin.value);cin.value=''">Send</button></div><pre id=log></pre></section>
@@ -83,7 +94,11 @@ $('wtext').textContent=w.valid?w.text:s.wifi.state;$('wmore').textContent=w.vali
 $('face').textContent='now: '+s.faceName;$('imu').textContent=s.imu;$('ver').textContent='v'+s.ver;$('wst').textContent=s.wifi.state;
 $('wifi').textContent=s.wifi.ap?'Access point Cubitch-Setup is on (192.168.4.1)':'';$('sys').textContent='free heap '+Math.round(s.heap/1024)+' KB';
 $('emmc').textContent=s.emmc.ok?s.emmc.free.toFixed(2)+' GB free of '+s.emmc.total.toFixed(2):'eMMC not mounted';
-if(!built){built=true;$('lat').value=s.lat;$('lon').value=s.lon;$('vol').value=s.vol;$('bl').value=s.bl;$('ssid').value=s.wifi.ssid;$('men').checked=s.memes;
+const cl=s.claude;$('cst').textContent=cl.events+' events';$('csess').innerHTML=cl.sessions.length?cl.sessions.map(q=>`<div><b>${q.project}</b> · ${q.state}${q.tool?' · '+q.tool:''}${q.note?' · '+q.note:''} <span class=mut>${Math.floor(q.secs/60)}:${String(q.secs%60).padStart(2,'0')}</span></div>`).join(''):'no sessions yet';
+if(!built){$('cign').value=cl.ignore;$('cali').value=cl.alias;const ev=['SessionStart','UserPromptSubmit','PreToolUse','PostToolUse','PostToolUseFailure','PermissionRequest','Notification','Stop','StopFailure','SessionEnd'],
+h={type:'command',command:'curl',args:['-s','-m','2','-o',navigator.platform.startsWith('Win')?'NUL':'/dev/null','-H','X-Cubitch-Token: '+cl.token,'-H','Content-Type: application/json','--data-binary','@-','http://'+location.host+'/api/claude'],async:true,timeout:5},
+o={hooks:{}};ev.forEach(e=>o.hooks[e]=[{hooks:[h]}]);$('chook').value=JSON.stringify(o,null,1);
+built=true;$('lat').value=s.lat;$('lon').value=s.lon;$('vol').value=s.vol;$('bl').value=s.bl;$('ssid').value=s.wifi.ssid;$('men').checked=s.memes;$('lng').value=s.lang;ballLoad();
 $('faces').innerHTML=s.faces.map((f,i)=>`<tr><td>${f.name}<td><input type=number min=0 max=600 value=${f.min} onchange="cmd('min ${i} '+this.value)">
 <td><select onchange="cmd('rot ${i} '+this.value)">${[0,1,2,3].map(r=>`<option value=${r} ${r==f.rot?'selected':''}>${r*90}°`).join('')}</select>
 <td><button onclick="cmd('face ${i}')">Flip here</button>`).join('')}}catch(e){$('sub').textContent='cube not reachable'}}
@@ -132,7 +147,9 @@ return new File([h.buffer,...fr],file.name.replace(/\.[^.]*$/,'')+'.cba')}
 async function upMeme(){let f=$('mf').files[0];if(!f)return;try{if(!/\.cba$/i.test(f.name)){busy=true;say('converting '+f.name+'...');
 f=await toCba(f,Math.min(240,Math.max(16,+$('csz').value||240)),+$('cfps').value||12,+$('cst').value||0,+$('cdur').value||4)}
 send('/upload?event='+encodeURIComponent($('ev').value),f,memes)}catch(e){busy=false;say('conversion failed: '+e.message)}}
-function upFw(){const f=$('fw').files[0];if(f&&confirm('Flash '+f.name+' and reboot the cube?'))send('/update',f)}
+async function ballLoad(){$('ball').value=await(await fetch('/api/8ball')).text()}
+async function ballSave(){const r=await fetch('/api/8ball',{method:'POST',body:new URLSearchParams({text:$('ball').value})});say(await r.text());ballLoad()}
+async function ballLang(v){await cmd('lang '+v);ballLoad()}
 async function setWifi(){const r=await fetch('/api/wifi',{method:'POST',body:new URLSearchParams({ssid:$('ssid').value,pass:$('pass').value})});say(await r.text())}
 poll();memes();setInterval(poll,2000);setInterval(()=>{if(!busy)$('scr').src='/screen.bmp?'+Date.now()},3000);$('scr').src='/screen.bmp';
 </script></body></html>)HTML";
@@ -144,6 +161,10 @@ class Web {
   String (*status)() = nullptr;                                 // JSON for /api/status
   String (*command)(const String &line) = nullptr;              // console command -> text
   void (*wifi)(const String &ssid, const String &pass) = nullptr;
+  String (*ballGet)() = nullptr;                                // Magic 8 Ball answers of the current language
+  bool (*ballSet)(const String &text) = nullptr;
+  // Claude Code hook event. Returns an HTTP status: 200, or 401 when the token is wrong.
+  int (*claude)(const String &body, const String &token) = nullptr;
   const uint16_t *(*frame)() = nullptr;                         // UI frame buffer for /screen.bmp
 
   void loop() {
@@ -191,23 +212,22 @@ class Web {
     server.on("/upload", HTTP_POST,
       [this] { server.send(upOk ? 200 : 500, "text/plain", upOk ? upNote + "\n" : "upload failed\n"); },
       [this] { memeUpload(); });
-    server.on("/update", HTTP_POST,
-      [this] {
-        bool ok = !Update.hasError();
-        server.send(ok ? 200 : 500, "text/plain", ok ? "rebooting\n" : String("update failed: ") + Update.errorString() + "\n");
-        if (ok) rebootAt = millis() + 800;
-      },
-      [this] {
-        HTTPUpload &up = server.upload();
-        if (up.status == UPLOAD_FILE_START) { memes.stop(); Update.begin(UPDATE_SIZE_UNKNOWN); }
-        else if (up.status == UPLOAD_FILE_WRITE) Update.write(up.buf, up.currentSize);
-        else if (up.status == UPLOAD_FILE_END) Update.end(true);
-        else Update.abort();
-      });
+    server.on("/api/claude", HTTP_POST, [this] {
+      String token = server.hasHeader("X-Cubitch-Token") ? server.header("X-Cubitch-Token") : server.arg("token");
+      int rc = claude ? claude(server.arg("plain"), token) : 404;
+      server.send(rc, "text/plain", rc == 200 ? "ok\n" : rc == 401 ? "wrong token\n" : "not available\n");
+    });
+    server.on("/api/8ball", HTTP_GET, [this] { server.send(200, "text/plain; charset=utf-8", ballGet ? ballGet() : ""); });
+    server.on("/api/8ball", HTTP_POST, [this] {
+      bool ok = ballSet && ballSet(server.arg("text"));
+      server.send(ok ? 200 : 500, "text/plain", ok ? "saved\n" : "could not save (eMMC?)\n");
+    });
     server.onNotFound([this] {  // captive portal: any other URL lands on the page
       server.sendHeader("Location", String("http://") + server.client().localIP().toString() + "/");
       server.send(302, "text/plain", "");
     });
+    static const char *wanted[] = {"X-Cubitch-Token"};
+    server.collectHeaders(wanted, 1);
     server.begin();
   }
 
@@ -225,7 +245,8 @@ class Web {
     server.setContentLength(size);
     server.send(200, "image/bmp", "");
     server.sendContent((const char *)hdr, 54);
-    static uint8_t row[240 * 3 * 8];
+    uint8_t *row = (uint8_t *)ps_malloc(ROW * 8);
+    if (!row) return;
     for (int y = H - 1; y >= 0;) {  // BMP rows go bottom-up
       int n = 0;
       for (; n < 8 && y >= 0; n++, y--) {
@@ -238,6 +259,7 @@ class Web {
       }
       server.sendContent((const char *)row, n * ROW);
     }
+    free(row);
   }
 
   // Keeps letters, digits, '_', '-', '.'; no path separators, no leading dot.
@@ -281,14 +303,16 @@ class Web {
     DIR *d = opendir(dir.c_str());
     if (!d) return "";
     String found;
-    static uint8_t a[4096], b[4096];
+    const size_t N = 16384;
+    uint8_t *a = (uint8_t *)ps_malloc(N * 2), *b = a + N;
+    if (!a) { closedir(d); return ""; }
     while (dirent *e = readdir(d)) {
       String path = dir + "/" + e->d_name;
       if (!strcasecmp(e->d_name, name.c_str()) || stat(path.c_str(), &other) || other.st_size != me.st_size) continue;
       int f1 = ::open(mine.c_str(), O_RDONLY), f2 = ::open(path.c_str(), O_RDONLY);
       bool same = f1 >= 0 && f2 >= 0;
       while (same) {
-        int n1 = read(f1, a, sizeof a), n2 = read(f2, b, sizeof b);
+        int n1 = read(f1, a, N), n2 = read(f2, b, N);
         if (n1 != n2 || memcmp(a, b, n1 > 0 ? n1 : 0)) same = false;
         if (n1 <= 0) break;
       }
@@ -297,6 +321,7 @@ class Web {
       if (same) { found = e->d_name; break; }
     }
     closedir(d);
+    free(a);
     return found;
   }
   String memesJson() {
