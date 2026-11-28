@@ -39,6 +39,10 @@ All modules are header-only classes next to `cubitch.ino`; only the sketch knows
 | `Demo.h` | demo mode: scene order, durations, captions (no I/O) | – |
 | `FontU.h` | generated Latin + Cyrillic bitmap fonts (two sizes) for UTF-8 text | – |
 | `Voice.h` | offline voice: wake word "Hi ESP" + English commands, events polled by the app | ESP_SR |
+| `Stats.h` | pomodoros per local day and the per-timer task log on the eMMC; streaks, week, JSON | – |
+| `Focus.h` | timer kinds (focus / break / long break after N), task, break reminders, screen-down DND, Slack / Telegram / webhook posts from a task (NVS "focus") | HTTPClient |
+| `Pet.h` | tamagotchi: state in NVS "pet", hunger / joy / experience, moods, hats; `PetArt::draw` uses plain GFX primitives | – |
+| `FocusPage.h` | `/focus` page and `/api/focus` JSON, hooked into `Web` through `web.extra` | WebServer |
 | `cubitch.ino` | the app: wiring events to modules, serial console | all |
 
 ```
@@ -214,7 +218,7 @@ While it plays, flips only turn the picture (people turn a present in their hand
 recognition is paused and nothing else talks; the button skips to the demo.
 
 The demo is an attract loop: weather (a sample winter day without Wi-Fi), the timer (a pretend 25 min one at 40x),
-Magic 8 Ball, dice, a pretend Claude Code session, voice commands, a meme from the eMMC (left out when there is none)
+the tamagotchi in a Santa hat, Magic 8 Ball, dice, a pretend Claude Code session, voice commands, a meme from the eMMC (left out when there is none)
 and the New Year scene. Each scene has a caption (title + hint, Russian or English with `lang`) composed in a strip of
 its own over the bottom of the frame, so the screens and their caches are untouched. It starts after the intro
 (`demo intro on|off`), from the console / web page (`demo`), or by itself after `demo idle <min>` minutes of nobody
@@ -264,7 +268,7 @@ The access point closes once the cube is on the home network. There is no authen
    `Sound` gives up the I2S RX channel to ESP_SR.
 4. **Cloud assistant (optional)**: push-to-talk through the button, audio to a speech API, reply spoken through
    the speaker. Separate module, API key in `Secrets.h`; needed for Russian or free-form questions.
-5. ~~Sound clips~~ (done: voice phrases per event, see above), statistics of finished timers on the eMMC, OTA updates.
+5. ~~Sound clips~~ (done: voice phrases per event, see above), OTA updates. (Statistics of finished timers: done, `Stats.h`.)
 
 ## Not verified yet
 

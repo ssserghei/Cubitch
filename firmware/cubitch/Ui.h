@@ -10,10 +10,11 @@
 #include "Pomodoro.h"
 #include "Weather.h"
 #include "Festive.h"
+#include "Pet.h"
 
 class Ui {
  public:
-  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE, CLAUDE, DEVICE };
+  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE, CLAUDE, DEVICE, PET };
 
   static constexpr uint16_t ORANGE = 0xFC60;
   static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2104, RED = 0xF9C7, GREEN = 0x3666,
@@ -386,10 +387,12 @@ class Ui {
     flush();
   }
 
-  void showTimer(const Pomodoro &p) {
+  // isBreak: green ring; caption: task or break reminder (UTF-8) instead of "FOCUS"; dots: focus timers done
+  // of the cycle before the long break (dotsOf = 0 hides them).
+  void showTimer(const Pomodoro &p, int isBreak = -1, const char *caption = nullptr, int dots = 0, int dotsOf = 0) {
     const int SEGS = 120;
     bool full = screen != TIMER;
-    uint16_t color = p.totalSeconds() <= 600 ? GREEN : RED;
+    uint16_t color = (isBreak < 0 ? p.totalSeconds() <= 600 : isBreak) ? GREEN : RED;
     if (p.state() == Pomodoro::PAUSED) color = YELLOW;
     if (full) {
       enter(TIMER);
@@ -418,10 +421,40 @@ class Ui {
       snprintf(b, sizeof b, "%02lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
       text(b, 96, 6, WHITE, BLACK);
     }
-    if (p.state() != cState) {
+    uint32_t key = p.state() * 7919u + dots * 131u + dotsOf;
+    for (const char *c = caption; c && *c; c++) key = key * 31 + (uint8_t)*c;
+    if (key != cKey || p.state() != cState) {
+      cKey = key;
       cState = p.state();
-      text(p.state() == Pomodoro::PAUSED ? " PAUSED " : "  FOCUS ", 160, 2, color, BLACK);
+      g()->fillRect(20, 156, 200, 46, BLACK);
+      if (p.state() == Pomodoro::PAUSED || !caption) text(p.state() == Pomodoro::PAUSED ? "PAUSED" : isBreak > 0 ? "BREAK" : "FOCUS", 160, 2, color);
+      else {
+        int len = fitU(FONT_MID, caption, 170);
+        drawU(FONT_MID, 120 - widthU(FONT_MID, caption, len) / 2, 156, caption, len, color == RED ? WHITE : color);
+      }
+      for (int i = 0; i < dotsOf && dotsOf <= 8; i++) {
+        int x = 120 + (2 * i - dotsOf + 1) * 8;
+        if (i < dots) g()->fillCircle(x, 190, 3, RED); else g()->drawCircle(x, 190, 3, GREY);
+      }
     }
+    flush();
+  }
+
+  // Tamagotchi screen: name and a status line on top, the pet scene (Pet.h), a line it says at the bottom.
+  // With 'title' (the DONE screen) the top shows that instead of the name.
+  void showPet(const PetArt::View &v, const char *name, const char *status, const char *says, uint32_t t, const char *title = nullptr,
+               uint16_t titleColor = GREEN) {
+    if (screen != PET) { enter(PET); g()->fillScreen(BLACK); cKey = 0; }
+    g()->fillRect(0, 16, 240, 46, BLACK);
+    const char *top = title ? title : name;
+    int len = fitU(FONT_MID, top, 150);
+    drawU(FONT_MID, 120 - widthU(FONT_MID, top, len) / 2, 20, top, len, title ? titleColor : WHITE);
+    len = fitU(FONT_SMALL, status, 190);
+    drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, status, len) / 2, 42, status, len, GREY);
+    PetArt::draw(*g(), v, t);
+    g()->fillRect(40, 207, 160, 20, BLACK);
+    len = fitU(FONT_SMALL, says, 130);
+    drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, says, len) / 2, 208, says, len, v.mood == PetArt::HAPPY || v.mood == PetArt::LOVED ? YELLOW : WHITE);
     flush();
   }
 
@@ -487,7 +520,7 @@ class Ui {
   bool pwm = false, pwmOld = false, lit = true, activeLow = false;
   // caches
   int cSegs = 0, cMinute = -1, cPos = -1, cBlink = 2, cCrit = -1;
-  uint32_t cVersion = 0;
+  uint32_t cVersion = 0, cKey = 0;
   uint32_t cSecs = 0, cUpdated = 0;
   uint16_t cColor = 0;
   uint8_t cState = 255;

@@ -9,7 +9,7 @@
 
 class Demo {
  public:
-  enum Scene : uint8_t { WEATHER, TIMER, BALL, DICE, CLAUDE, VOICE, MEME, XMAS, COUNT };
+  enum Scene : uint8_t { WEATHER, TIMER, PET, BALL, DICE, CLAUDE, VOICE, MEME, XMAS, COUNT };
 
   void start(uint32_t now) { on = true; cur = WEATHER; since = now; rounds = 0; }
   void stop() { on = false; }
@@ -27,22 +27,24 @@ class Demo {
   }
 
   static uint32_t duration(Scene s) {
-    static const uint16_t sec[COUNT] = {9, 9, 11, 8, 10, 6, 9, 12};
+    static const uint16_t sec[COUNT] = {9, 9, 9, 11, 8, 10, 6, 9, 12};
     return sec[s] * 1000UL;
   }
   static const char *name(Scene s) {
-    static const char *n[COUNT] = {"weather", "timer", "8ball", "dice", "claude", "voice", "meme", "xmas"};
+    static const char *n[COUNT] = {"weather", "timer", "pet", "8ball", "dice", "claude", "voice", "meme", "xmas"};
     return s < COUNT ? n[s] : "?";
   }
   // Caption: a title and a hint, Russian or English. The New Year scene carries its own greeting instead.
   static void caption(Scene s, bool ru, const char *&title, const char *&hint) {
     static const char *const RU[COUNT][2] = {
       {"Погода и часы", "экраном вверх"},     {"Таймер-помидор", "переверни на бок"},
+      {"Тамагочи", "нажми кнопку"},
       {"Шар судьбы", "встряхни меня"},        {"Игральная кость", "покатай кубик"},
       {"Claude Code", "статус твоих сессий"}, {"Голосовые команды", "скажи «Hi ESP»"},
       {"Мемы", "на любые события"},           {"", ""}};
     static const char *const EN[COUNT][2] = {
       {"Weather & clock", "screen up"},       {"Pomodoro timer", "flip me on a side"},
+      {"Tamagotchi", "press the button"},
       {"Magic 8 Ball", "shake me"},           {"Dice", "roll me over"},
       {"Claude Code", "your sessions, live"}, {"Voice commands", "say \"Hi ESP\""},
       {"Memes", "for every event"},           {"", ""}};
