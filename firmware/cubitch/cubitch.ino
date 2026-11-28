@@ -19,6 +19,9 @@
 #include "Web.h"
 #include "Voice.h"
 #include "EightBall.h"
+#include "Stats.h"
+#include "Focus.h"
+#include "FocusPage.h"
 
 Settings settings;
 static Imu imu;
@@ -31,6 +34,10 @@ static Memes memes;
 static Web web(memes);
 static Voice voice;
 static ClaudeLink claude;
+static Stats stats;   // pomodoros per day on the eMMC
+static Focus focus;   // long breaks, task, reminders, do-not-disturb, Slack/Telegram
+static Pet pet;       // the tamagotchi (Pet.h)
+static uint32_t petUntil = 0, petPeek = 0;  // its screen is open until petUntil; next peek of a needy pet
 
 static uint32_t lastAlarm = 0, nextPeek = 0, holdUntil = 0;
 static const char *ballMeme = nullptr;  // meme of the last 8 Ball answer, played a moment later
@@ -70,6 +77,36 @@ static void pollWeatherMeme() {
   if (ev != last && pomo.state() == Pomodoro::IDLE && meme(ev)) last = ev;  // only when the kind of weather changes
 }
 
+// ---------- timers ----------
+// Every timer start goes through here: Focus decides focus / break / long break and the real length.
+static void startTimer(uint16_t minutes, bool silent = false) {
+  if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) focus.cancelled(millis());
+  memes.stop();
+  ui.invalidate();
+  petUntil = 0;
+  minutes = focus.plan(minutes, millis());
+  pomo.start(minutes, millis());
+  Serial.printf("timer: %s %u min%s\r\n", Focus::kindName(focus.current()), minutes, silent ? " (silent, screen down)" : "");
+  if (silent) return;
+  sound.timerStart();
+  meme(focus.isBreak() ? "break_start" : "timer_start");
+  schedulePeek(true);
+}
+static void stopTimer() {
+  if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) focus.cancelled(millis());
+  pomo.stop();
+}
+static void openPet(uint32_t ms = 30000) {
+  if (orient.face() == FACE_DOWN) return;
+  memes.stop();
+  ui.wake();
+  petUntil = millis() + ms;
+}
+static void petTick() {
+  int32_t today = Stats::today();
+  pet.tick(millis(), time(nullptr), today, today >= 0 ? stats.focusOn(today - 1) : 1, today >= 0 ? Stats::weekday(today) : 0);
+}
+
 // ---------- face handling ----------
 static void onFace(uint8_t f) {
   if (f >= FACE_COUNT) return;
@@ -84,14 +121,31 @@ static void onFace(uint8_t f) {
   holdUntil = 0;
   ballMeme = nullptr;
   ballActive = false;
-  if (f == FACE_DOWN) { pomo.stop(); return; }
+  petUntil = 0;
+  if (f == FACE_DOWN) {
+    // Screen down inside the focus hours = do not disturb; in "timer" mode a running focus timer goes on
+    // silently, or a silent one starts. Outside the hours (or with DND off) it is plain sleep as before.
+    bool focusOn = (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) && !focus.isBreak();
+    if (!focusOn) stopTimer();
+    if (focus.screenDown(true) && focus.dnd == Focus::DND_TIMER) {
+      if (!focusOn) startTimer(focus.dndMinutes, true);
+      else if (pomo.state() == Pomodoro::PAUSED) pomo.togglePause(millis());
+      Serial.print("do not disturb: on\r\n");
+      return;
+    }
+    if (focusOn) stopTimer();
+    if (focus.dndOn()) Serial.print("do not disturb: on\r\n");
+    return;
+  }
+  if (woke && focus.dndOn()) {
+    if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) stopTimer();  // posts "available" while DND is still on
+    focus.screenDown(false);
+    Serial.print("do not disturb: off\r\n");
+  }
   if (settings.faceMinutes[f]) {
-    pomo.start(settings.faceMinutes[f], millis());
-    sound.timerStart();
-    meme(settings.faceMinutes[f] <= 10 ? "break_start" : "timer_start");
-    schedulePeek(true);
+    startTimer(settings.faceMinutes[f]);
   } else {
-    pomo.stop();
+    stopTimer();
     sound.faceChanged();
     if (woke) meme("wake");
   }
@@ -254,7 +308,10 @@ static void pollImu() {
   for (int i = 0; i < 3; i++) gSmooth[i] += 0.2f * (g[i] - gSmooth[i]);
   if (calStep) { calibratePoll(); return; }
   switch (gestureDetect(g, millis())) {
-    case GESTURE_SHAKE: eightBall(); return;
+    case GESTURE_SHAKE:
+      if ((int32_t)(millis() - petUntil) < 0) { pet.pat(millis()); petUntil = millis() + 30000; sound.note(1568, 40); sound.note(2093, 60); }
+      else eightBall();
+      return;
     case GESTURE_DICE:
       rollDice();
       orient.adopt(gSmooth, settings.axisMap);  // wherever it landed, no timer starts
@@ -283,8 +340,11 @@ static void pollButton() {
     } else if (pomo.state() == Pomodoro::DONE) {
       pomo.stop();
       sound.stop();
-    } else {
-      weather.refreshNow();
+    } else if ((int32_t)(millis() - petUntil) < 0) {  // on the pet's screen: give it a cookie, or close
+      if (pet.feed(millis())) { petUntil = millis() + 30000; static const Sound::Note nom[] = {{660, 50}, {0, 40}, {660, 50}}; sound.play(nom, 3); }
+      else { petUntil = 0; ui.invalidate(); sound.click(); }
+    } else {  // idle: open the pet's screen (the weather refreshes by itself)
+      openPet();
       sound.click();
     }
   }
@@ -318,11 +378,36 @@ static void render() {
     ui.showClaude(*cs, claude.count(ClaudeLink::WORKING), claude.count(ClaudeLink::WAITING), claude.version, millis());
     return;
   }
+  bool ru = settings.russian;
+  static bool doneSeen = false;
+  if (pomo.state() != Pomodoro::DONE) doneSeen = false;
   switch (pomo.state()) {
     case Pomodoro::RUNNING:
-    case Pomodoro::PAUSED: ui.showTimer(pomo); break;
-    case Pomodoro::DONE: ui.showDone(settings.pomodoros); break;
-    default: ui.showWeather(weather.get(), weather.timeValid(), weather.state()); break;
+    case Pomodoro::PAUSED:
+      ui.showTimer(pomo, focus.isBreak(), focus.caption(pomo.fractionLeft(), ru), focus.isBreak() ? 0 : focus.cycleDone(),
+                   focus.isBreak() ? 0 : focus.longEvery);
+      break;
+    case Pomodoro::DONE: {  // the pet eats the tomato you have just earned
+      bool wasFocus = !focus.isBreak();
+      if (!doneSeen) { doneSeen = true; if (wasFocus) pet.eat(millis(), 6000); }
+      char st[48];
+      snprintf(st, sizeof st, ru ? "сегодня %u, серия %d" : "today %u, streak %d", stats.todayFocus(), stats.streak());
+      const char *says = pet.mood(millis(), focus.focusWithoutBreak()) == PetArt::EATING ? pet.say(millis(), 0, ru) : ru ? "Переверни меня" : "Flip me";
+      const char *title = wasFocus ? (ru ? "Готово! +1" : "Done! +1") : (ru ? "Перерыв всё" : "Break over");
+      ui.showPet(pet.view(millis(), focus.focusWithoutBreak(), stats.streak(), stats.best()), pet.s.name, st, says, millis(), title);
+      break;
+    }
+    default:
+      if ((int32_t)(millis() - petUntil) < 0) {
+        char st[48];
+        snprintf(st, sizeof st, ru ? "%s, серия %d" : "%s, streak %d", PetArt::stageName(pet.stage(), ru), stats.streak());
+        ui.showPet(pet.view(millis(), focus.focusWithoutBreak(), stats.streak(), stats.best()), pet.s.name, st,
+                   pet.say(millis(), focus.focusWithoutBreak(), ru), millis());
+        break;
+      }
+      if (ui.current() == Ui::PET) ui.invalidate();
+      ui.showWeather(weather.get(), weather.timeValid(), weather.state());
+      break;
   }
 }
 
@@ -421,6 +506,9 @@ static void printStatus(Print &out) {
              settings.brightness, voice.on() ? voice.state() : voice.reason());
   memes.info(out);
   printClaude(out);
+  stats.print(out);
+  focus.print(out);
+  pet.print(out, millis(), focus.focusWithoutBreak());
   out.print("Faces:");
   for (int f = 0; f < FACE_COUNT; f++) out.printf("  %d %s=%umin/rot%u", f, faceName(f), settings.faceMinutes[f], settings.faceRotation[f]);
   out.print("\r\n");
@@ -447,7 +535,12 @@ static void help(Print &out) {
     "  8ball | lang ru|en          ask the Magic 8 Ball (same as shaking) / language of its answers\r\n"
     "  calibrate [cancel]          on-screen wizard: screen up, then arrow up; sets axis and rot\r\n"
     "  rotswap                     swap the rotation of the two sides that show upside down\r\n"
-    "  start <minutes>             start a timer without flipping\r\n"
+    "  start <minutes>             start a timer without flipping (a break after 4 focus timers becomes the long one)\r\n"
+    "  task <text> | task -        what you work on: shown on the timer, logged in the statistics\r\n"
+    "  preset 25|50                25/5 or 50/10 on sides A/B, long break 15 or 30 min\r\n"
+    "  focus [...]                 long breaks, reminders, screen-down do-not-disturb, Slack/Telegram ('focus ?')\r\n"
+    "  stats [reset|add Y-M-D n m] pomodoros per day, week, streak\r\n"
+    "  pet [show|feed|pat|name|hat|set|reset]  the tamagotchi (button on the idle screen opens it)\r\n"
     "  pause | stop                timer control (the button pauses too)\r\n"
     "  vol <0..100>  bl <0..100>   volume / backlight\r\n"
     "  blpol 0|1                   backlight polarity: 0 HIGH = on (transistor), 1 LOW = on\r\n"
@@ -470,7 +563,16 @@ static void handleLine(String line, Print &out) {
   float x = 0, y = 0;
   if (cmd == "help" || cmd == "?") help(out);
   else if (cmd == "status") printStatus(out);
-  else if (cmd == "wifi") {
+  else if (cmd == "pet") {
+    if (arg.isEmpty() || arg == "show") openPet();
+    pet.command(arg, out, millis(), stats.best());
+  } else if (cmd == "stats") {
+    int y, m, d;
+    if (arg == "reset") { stats.reset(); out.print("statistics wiped\r\n"); }
+    else if (sscanf(arg.c_str(), "add %d-%d-%d %d %d", &y, &m, &d, &a, &b) == 5) stats.addDay(Stats::civil(y, m, d), a, b);
+    stats.print(out);
+  } else if (focus.command(cmd, arg, out, settings.faceMinutes, FACE_SIDE_A, FACE_SIDE_B, [] { settings.save(); })) {
+  } else if (cmd == "wifi") {
     int s2 = arg.indexOf(' ');
     settings.ssid = s2 < 0 ? arg : arg.substring(0, s2);
     settings.pass = s2 < 0 ? "" : arg.substring(s2 + 1);
@@ -554,14 +656,9 @@ static void handleLine(String line, Print &out) {
     else out.print("no accelerometer driver active: use 'face N' to simulate\r\n");
   } else if (cmd == "pause") { pomo.togglePause(millis()); out.printf("timer %s\r\n", pomo.stateName()); }
   else if (cmd == "start" && sscanf(arg.c_str(), "%d", &a) == 1 && a >= 1 && a <= 600) {
-    memes.stop();
-    ui.invalidate();
-    pomo.start(a, millis());
-    sound.timerStart();
-    meme(a <= 10 ? "break_start" : "timer_start");
-    schedulePeek(true);
-    out.printf("timer started: %d min\r\n", a);
-  } else if (cmd == "stop") { pomo.stop(); sound.stop(); out.print("timer stopped\r\n"); }
+    startTimer(a);
+    out.printf("timer started: %s %lu min\r\n", Focus::kindName(focus.current()), (unsigned long)(pomo.totalSeconds() / 60));
+  } else if (cmd == "stop") { stopTimer(); sound.stop(); out.print("timer stopped\r\n"); }
   else if (cmd == "vol" && sscanf(arg.c_str(), "%d", &a) == 1 && a >= 0 && a <= 100) {
     settings.volume = a; settings.save(); sound.setVolume(a); sound.click();
   } else if (cmd == "bl" && sscanf(arg.c_str(), "%d", &a) == 1 && a >= 0 && a <= 100) {
@@ -620,19 +717,12 @@ static void voiceStop() {
 }
 static void voiceCommand(int id) {
   Serial.printf("voice: %s\r\n", Voice::commandName(id));
-  auto startTimer = [](int minutes) {
-    memes.stop();
-    pomo.start(minutes, millis());
-    sound.timerStart();
-    meme(minutes <= 10 ? "break_start" : "timer_start");
-    schedulePeek(true);
-  };
   switch (id) {
     case VoiceCmd::START_25: startTimer(25); break;
     case VoiceCmd::START_5: startTimer(5); break;
     case VoiceCmd::START_15: startTimer(15); break;
     case VoiceCmd::START_45: startTimer(45); break;
-    case VoiceCmd::STOP: pomo.stop(); sound.stop(); memes.stop(); sound.timerPause(); break;
+    case VoiceCmd::STOP: stopTimer(); sound.stop(); memes.stop(); sound.timerPause(); break;
     case VoiceCmd::PAUSE: if (pomo.state() == Pomodoro::RUNNING) { pomo.togglePause(millis()); sound.timerPause(); } break;
     case VoiceCmd::RESUME: if (pomo.state() == Pomodoro::PAUSED) { pomo.togglePause(millis()); sound.click(); schedulePeek(false); } break;
     case VoiceCmd::WEATHER: weather.refreshNow(); sound.click(); break;
@@ -674,6 +764,8 @@ static void pollVoice() {
 // ---------- Claude Code ----------
 static void claudeSignal(ClaudeLink::Signal sig) {
   if (sig == ClaudeLink::SIG_NONE || sig == ClaudeLink::SIG_CHANGED) return;
+  if (sig == ClaudeLink::SIG_DONE) pet.onClaudeDone(millis());  // a cookie for the pet
+  if (focus.dndOn()) return;  // do not disturb: the screen shows it later, no sound now
   if (orient.face() != FACE_DOWN) ui.wake();
   static const Sound::Note needYou[] = {{988, 110}, {0, 50}, {988, 110}, {0, 50}, {1319, 260}};
   static const Sound::Note nudge[] = {{988, 90}, {1319, 160}};
@@ -794,6 +886,17 @@ void setup() {
 
   bool haveEmmc = memes.begin();  // formats a blank eMMC on the first boot (takes a while)
   bootLogStart();
+  if (haveEmmc) stats.begin();
+  focus.load();
+  pet.begin(settings.russian);
+  web.extra = [](WebServer &srv) {
+    focusPageRoutes(srv, [] {
+      return "{\"stats\":" + stats.json() + ",\"focus\":" + focus.json() + ",\"pet\":" +
+             pet.json(millis(), focus.focusWithoutBreak(), stats.streak(), stats.best(), settings.russian) +
+             ",\"faces\":[" + String(settings.faceMinutes[FACE_SIDE_A]) + "," + String(settings.faceMinutes[FACE_SIDE_B]) + "," +
+             String(settings.faceMinutes[FACE_SIDE_C]) + "," + String(settings.faceMinutes[FACE_SIDE_D]) + "]}";
+    });
+  };
   web.status = webStatus;
   web.command = webCommand;
   web.wifi = webWifi;
@@ -829,12 +932,38 @@ void loop() {
   if (pomo.update(millis())) {
     settings.pomodoros++;
     settings.save();
+    uint16_t minutes = pomo.totalSeconds() / 60;
+    if (focus.finished(millis()) == Focus::FOCUS) { stats.addFocus(minutes, focus.task); pet.onFocusDone(minutes, millis()); }
+    else { stats.addBreak(); pet.onBreakDone(); }
     lastAlarm = millis();
-    sound.timerDone();
-    meme("timer_done");
-    Serial.printf("timer done, total %lu\r\n", (unsigned long)settings.pomodoros);
+    if (orient.face() == FACE_DOWN) sound.note(880, 120);  // do not disturb: one soft beep
+    else { sound.timerDone(); meme("timer_done"); }
+    Serial.printf("timer done, total %lu, today %u\r\n", (unsigned long)settings.pomodoros, stats.todayFocus());
   }
-  if (pomo.state() == Pomodoro::DONE && pomo.doneSince(millis()) < Cfg::DONE_ALARM_TOTAL_MS &&
+  {  // a timer that went away without finishing (stop from anywhere), reminders during breaks, the pet's clock
+    static bool active = false;
+    bool now = pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED;
+    if (active && pomo.state() == Pomodoro::IDLE) focus.cancelled(millis());
+    active = now;
+    if (pomo.state() == Pomodoro::RUNNING && focus.remindDue(pomo.fractionLeft()) && orient.face() != FACE_DOWN) {
+      static const Sound::Note ding[] = {{1319, 70}, {0, 30}, {1760, 120}};
+      if (pomo.fractionLeft() < 0.98f) sound.play(ding, 3);  // the start of the break already has its own sound
+      ui.wake();
+    }
+    static uint32_t t = 0;
+    if (millis() - t > 60000 || !t) {
+      t = millis();
+      stats.flush();
+      petTick();
+      // a hungry, sad or tired pet peeks out of the idle screen now and then
+      if (pomo.state() == Pomodoro::IDLE && orient.face() != FACE_DOWN && !memes.playing() && !claude.top(millis()) &&
+          pet.needy(millis(), focus.focusWithoutBreak()) && (int32_t)(millis() - petPeek) >= 0) {
+        petPeek = millis() + 20UL * 60 * 1000;
+        openPet(8000);
+      }
+    }
+  }
+  if (pomo.state() == Pomodoro::DONE && orient.face() != FACE_DOWN && pomo.doneSince(millis()) < Cfg::DONE_ALARM_TOTAL_MS &&
       millis() - lastAlarm > Cfg::DONE_ALARM_PERIOD_MS) {
     lastAlarm = millis();
     sound.timerDone();

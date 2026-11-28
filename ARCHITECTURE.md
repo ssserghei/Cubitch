@@ -37,6 +37,10 @@ All modules are header-only classes next to `cubitch.ino`; only the sketch knows
 | `EightBall.h` | Magic 8 Ball answers: built-in lists, files on the eMMC, random pick | – |
 | `FontU.h` | generated Latin + Cyrillic bitmap fonts (two sizes) for UTF-8 text | – |
 | `Voice.h` | offline voice: wake word "Hi ESP" + English commands, events polled by the app | ESP_SR |
+| `Stats.h` | pomodoros per local day and the per-timer task log on the eMMC; streaks, week, JSON | – |
+| `Focus.h` | timer kinds (focus / break / long break after N), task, break reminders, screen-down DND, Slack / Telegram / webhook posts from a task (NVS "focus") | HTTPClient |
+| `Pet.h` | tamagotchi: state in NVS "pet", hunger / joy / experience, moods, hats; `PetArt::draw` uses plain GFX primitives | – |
+| `FocusPage.h` | `/focus` page and `/api/focus` JSON, hooked into `Web` through `web.extra` | WebServer |
 | `cubitch.ino` | the app: wiring events to modules, serial console | all |
 
 ```
@@ -222,7 +226,7 @@ The access point closes once the cube is on the home network. There is no authen
    `Sound` gives up the I2S RX channel to ESP_SR.
 4. **Cloud assistant (optional)**: push-to-talk through the button, audio to a speech API, reply spoken through
    the speaker. Separate module, API key in `Secrets.h`; needed for Russian or free-form questions.
-5. Sound clips for memes (WAV next to the `.cba`), statistics of finished timers on the eMMC, OTA updates.
+5. Sound clips for memes (WAV next to the `.cba`), OTA updates. (Statistics of finished timers: done, `Stats.h`.)
 
 ## Not verified yet
 

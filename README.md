@@ -73,8 +73,37 @@ picture or video can be picked straight from the phone or PC: the browser crops 
 uploads it (size, fps, start and length are set next to the button), so the Python tool is optional.
 
 **Timer.** Display up = weather and clock. Each of the four sides starts its own timer (25 / 5 / 15 / 45 min by
-default). Display down = sleep. The button (IO38) pauses and resumes. Until the accelerometer is mounted, flips
+default). Display down = sleep (or do-not-disturb, see below). The button (IO38) pauses and resumes; on the idle
+screen it opens the tamagotchi. Until the accelerometer is mounted, flips
 are simulated: `face 0..5` on the console or "Flip here" on the page.
+
+**Focus routine.** A timer of up to 10 minutes is a break, a longer one is focus. After every 4 focus timers the next
+break becomes the long one (15 min; 30 with the 50/10 preset); dots under the clock count the cycle. `preset 25` /
+`preset 50` puts 25/5 or 50/10 on sides A/B. During a break the timer shows *Drink some water*, then *Stretch a bit*
+(*Take a walk* at the end of a long break) with a soft chime. `task <text>` (or the field on the Focus page) shows
+what you work on under the clock and logs it with every finished focus timer.
+
+**Do not disturb.** Between 8 and 20 h (`focus hours 8 20`), screen-down means "in focus": the cube mutes the
+Claude Code sounds and memes, and with `focus dnd timer` also runs a silent focus timer (`focus dndmin 25`) that
+counts in the statistics. Outside those hours screen-down is plain sleep, as before. The cube can post the status
+to Slack (user token `xoxp-…` with `users.profile:write` and `dnd:write`: status *🍅 Focus: task* and paused
+notifications), to Telegram (`focus telegram <bot token> <chat id>`) or to any webhook (`focus hook <url>`, JSON
+with `text`, `content`, `state`, `minutes`, `task`; Slack incoming webhooks and Discord read it as is).
+`focus notify all|dnd|off` picks when: every focus timer, only screen-down, never. `focus test` sends one.
+
+**Statistics.** Finished focus timers per day are kept on the eMMC (`/emmc/stats/days.csv`, the per-timer log with
+the task in `log.csv`). The **Focus & pet** page (`http://<cube IP>/focus`, linked from the main page) shows
+today, this week, the day streak and the best one, a 14-day chart, a 12-week calendar and this week's tasks.
+`stats` on the console prints the same; `stats add 2026-11-20 6 150` books a past day.
+
+**Tamagotchi.** The pixel creature from the Claude screen lives on the cube. It hatches from an egg with the first
+focus timer and grows (baby, kid, adult, sage) with experience. A finished focus timer feeds it (it eats the tomato
+on the DONE screen), a break cheers it up, a finished Claude Code task brings a cookie for later. Hunger and joy
+fade with the hours; a weekday without a single focus timer makes it sad, three focus timers in a row without a
+break make it tired. Days in a row unlock hats: bow 2, cap 3, party hat 5, top hat 7, crown 14 (Santa hat in the
+holidays). **Button on the idle screen** opens its screen; there, **shake** = pat, **button** = give a cookie
+(no cookies = close). A hungry, sad or tired pet peeks out of the idle screen by itself every 20 minutes.
+Console: `pet`, `pet name <name>`, `pet hat auto|bow|…`, `pet feed`, `pet pat`. Previews: `tools/pet_preview`.
 
 **Weather.** Open-Meteo, no API key, refreshed every 15 min; the clock comes from NTP with the time zone
 Open-Meteo reports. Default location is Chisinau (47.01, 28.86); change it on the page or with `loc <lat> <lon>`.
