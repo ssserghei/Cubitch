@@ -1,0 +1,171 @@
+# Cubitch firmware architecture
+
+Desk cube on the Kvadrat 2.0 board (pin map and hardware notes: [README.md](README.md)).
+Weather station + Pomodoro timer started by flipping the cube, meme animations from the eMMC,
+I2S sound, voice commands later. Firmware: `firmware/cubitch/` (Arduino core esp32 3.3.x).
+
+## What the cube does
+
+| Display points | Meaning |
+|---|---|
+| up | weather station and clock (idle) |
+| down | sleep: backlight off, timer cancelled |
+| each of the 4 sides | starts that side's timer: 25 / 5 / 15 / 45 min by default, text rotated upright |
+
+- Timer runs → progress ring + mm:ss; the button (IO38) pauses / resumes.
+- Timer ends → melody (repeats every 10 s for a minute), DONE screen, lifetime counter in NVS. Any flip clears it.
+- While a timer runs the "watcher" meme (`timer_peek`) slides up from the bottom edge: first after
+  20–40 s, then every 2–6 min.
+- Weather: Open-Meteo (no key), every 15 min; time from NTP with the time zone Open-Meteo reports.
+
+## Modules
+
+All modules are header-only classes next to `cubitch.ino`; only the sketch knows about all of them.
+
+| File | Role | Depends on |
+|---|---|---|
+| `Config.h` | pins, timing constants, `Face` enum | – |
+| `Settings.h` | NVS: Wi-Fi, location, volume, brightness, minutes and rotation per face, axis map, counter | Preferences |
+| `Imu.h` | `Imu`: probes I2C and drives LIS3DH / MPU6050 / QMI8658 / LSM6DS3 / ADXL345. `Orientation`: g-vector → debounced face | Wire |
+| `Pomodoro.h` | pure state machine IDLE / RUNNING / PAUSED / DONE, no I/O | – |
+| `Sound.h` | I2S full duplex (MAX98357A + INMP441), note queue played by a task, mic level meter | ESP_I2S |
+| `Weather.h` | Wi-Fi + Open-Meteo + NTP in a task; the UI takes a mutex-protected snapshot | WiFi, HTTPClient |
+| `Ui.h` | screens (weather, timer, done, sleep, message), direct drawing with small caches | Adafruit_GC9A01A |
+| `Memes.h` | eMMC FAT mount (8-bit, ESP-IDF) and the `.cba` animation player | esp_vfs_fat, sdmmc |
+| `Web.h` | HTTP: meme list / upload / delete / play, mDNS `cubitch.local` | WebServer |
+| `cubitch.ino` | the app: wiring events to modules, serial console | all |
+
+```
+ IMU ──► Orientation ──► onFace() ──► Pomodoro ──► Ui (timer / done)
+ button ─────────────────────┘           │
+ console ("face N" simulates a flip)     ├──► Sound (notes)
+ Weather task ──► snapshot ──► Ui        └──► Memes (event → animation) ──► display
+ Web ──► files on eMMC ──► Memes
+```
+
+### Tasks
+
+| Task | Core | Does |
+|---|---|---|
+| Arduino `loop` | 1 | console, IMU poll (20 Hz), button, timer, meme frames, rendering (10 Hz), HTTP server |
+| `sound` | 1 | synthesises queued notes, writes I2S |
+| `weather` | 0 | Wi-Fi connection, HTTP fetch, NTP |
+
+The loop never blocks longer than one meme frame (~30 ms) or one HTTP request.
+
+### Faces and mounting
+
+The accelerometer is a GY-521 (MPU6050). `Imu::begin()` finds the chip by its ID register; with none
+found the cube runs simulated (`face 0..5` on the console). Readings are low-passed twice (the chip's 20 Hz
+filter and a software average), then `Orientation` needs one axis above 0.75 g for 0.7 s.
+
+Mounting is learned by the `calibrate` wizard (two poses: screen up, then an on-screen arrow up). The first pose
+gives the chip axis that is the display normal (Z), the second the axis that is "up" at rotation 0 (X); Y = Z × X.
+That fills `axisMap` and the per-face rotation table. `rotswap` swaps the two sideways rotations if the panel's
+rotation direction is the other way round. Manual: `imu`, `axis a b c`, `rot <face> <0..3>`, `min <face> <minutes>`.
+Everything is stored in NVS.
+
+## Memes
+
+The eMMC is one FAT volume at `/emmc` (formatted automatically when blank). Animations:
+
+```
+/emmc/memes/<event>/<any name>.cba
+```
+
+One file of the event's folder is picked at random, so adding a meme is dropping a file.
+
+| Event | When | Style |
+|---|---|---|
+| `boot` | power on | full screen |
+| `timer_start` | a timer longer than 10 min starts | full screen |
+| `break_start` | a timer of 10 min or less starts | full screen |
+| `timer_peek` | periodically while a timer runs | **pop-up** from the bottom edge |
+| `timer_pause` | paused with the button | pop-up |
+| `timer_done` | timer finished | full screen |
+| `wake` | flipped up from "display down" | full screen |
+| `weather_clear` / `_cloudy` / `_fog` / `_rain` / `_snow` / `_storm` | the kind of weather changed | full screen |
+
+`.cba` format: 16-byte header (`"CBA1"`, u16 width, u16 height, u16 frames, u16 ms per frame, u32 0, little-endian)
+then raw RGB565 big-endian frames. Frames are streamed from the file to the display in 32-row strips,
+so no frame buffer is needed. A frame smaller than 240×240 is centred (pop-ups sit on the bottom edge).
+240×240 = 115 KB per frame; 4 s at 12 fps ≈ 5.5 MB, the 7.8 GB eMMC holds over a thousand of those.
+
+### Getting media onto the cube
+
+Put source files (mp4, gif, webm…) into `media_src/` (gitignored), then:
+
+```bash
+python tools/cubitch_tool.py add media_src/officer.mp4 --event timer_peek --start 12 --dur 4
+```
+
+The tool cuts, crops to a square, scales, converts with ffmpeg (`pip install imageio-ffmpeg` if ffmpeg is
+not installed) and uploads over Wi-Fi. `--size 180` makes a smaller pop-up, `--crop w:h:x:y` picks the area,
+`list` / `play <event>` / `delete <event> <file>` manage what is on the cube. The same is available in a
+browser at `http://cubitch.local/`.
+
+Ideas per event: `timer_peek` – Monkey Puppet side-eye, the stern officer from "4 Hours of German WW2 Officer
+to help you Focus"; `timer_start` – Shia LaBeouf "Just do it"; `timer_done` – Success Kid, DiCaprio toast;
+`timer_pause` – Confused Travolta; `break_start` – "This is fine"; `weather_rain` – Sad Pablo Escobar;
+`weather_snow` – "Winter is coming"; `boot` – "Hello there".
+
+## Build
+
+```bash
+arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,FlashMode=qio firmware/cubitch
+```
+
+Libraries: Adafruit GC9A01A, Adafruit GFX, Adafruit BusIO. Optional `firmware/cubitch/Secrets.h` (gitignored)
+with `#define WIFI_SSID` / `WIFI_PASSWORD`; otherwise use the `wifi` console command.
+
+**PSRAM is enabled** (`PSRAM=opi`, 8 MB): the display is wired to IO0 / IO1 / IO2 (see README, "Display wiring"),
+so IO35–37 are left to the PSRAM. A build with `PSRAM=disabled` still works and then also drives the old
+backlight pin IO35. Nothing uses the PSRAM yet; it is there for a frame buffer and for ESP-SR.
+On a Moldtelecom line `cubitch.local` does not resolve from Windows; use the cube's IP.
+
+## Web interface
+
+`Web.h` serves one embedded page (no files needed on the eMMC) at `http://cubitch.local/` or the cube's IP:
+timer control, weather and location, minutes and rotation per face, volume / brightness, memes
+(list, play, delete, upload), Wi-Fi, firmware update from a `.bin`, and a console box. The page polls
+`/api/status` (JSON) every 2 s; every button sends a console command through `POST /api/cmd`, so the web UI
+and the serial console can never drift apart.
+
+The UI is drawn into a 240×240 RGB565 frame buffer in PSRAM (`GFXcanvas16`) and pushed to the panel as whole
+frames, so nothing flickers; `/screen.bmp` serves that buffer and the page shows it as a live mirror (memes are
+streamed straight to the panel and are not in it). Meme conversion also runs in the browser (`toCba()` in the
+page: canvas for pictures and video frames, `ImageDecoder` for animated GIFs), producing the same `.cba` as
+`tools/cubitch_tool.py`.
+
+**Auto-rotation.** The picture follows the accelerometer: every stable face applies its screen rotation
+(`faceRotation`, defaults 0° / 180° / 90° / 270° for the four sides), so text is upright whichever side is down.
+The table is calibrated once after the module is mounted (`rot <face> <0..3>` or the Faces block of the page).
+
+With no Wi-Fi configured, or when the network cannot be joined for 20 s, the cube opens the open access point
+**Cubitch-Setup**; it answers every DNS name, so a phone shows the page as a captive portal (`http://192.168.4.1/`).
+The access point closes once the cube is on the home network. There is no authentication: LAN use only.
+
+## Console
+
+`help` lists everything: `status`, `wifi`, `loc`, `weather`, `face`, `min`, `rot`, `axis`, `imu`, `pause`,
+`stop`, `vol`, `bl`, `beep`, `alarm`, `mic`, `memes`, `play`.
+
+## Roadmap
+
+1. **Hardware bring-up of the new parts**: display on board 2, MAX98357A + INMP441 on J4, accelerometer on J2;
+   calibrate `axis` / `rot`.
+2. **PSRAM back on** (backlight to IO2): full-frame buffer, smoother UI, room for voice.
+3. **Voice commands, offline (ESP-SR)**. The Arduino core ships `ESP_SR` (WakeNet wake word + MultiNet command
+   list) for the ESP32-S3; it needs PSRAM, an `srmodels` partition (a custom partition table) and the INMP441.
+   New module `Voice.h` feeding the same events as the console: "start timer", "stop", "pause", "weather",
+   "twenty five minutes". Limits: English commands only, stock wake words ("Hi ESP", "Alexa", "Jarvis"…).
+   `Sound` gives up the I2S RX channel to ESP_SR.
+4. **Cloud assistant (optional)**: push-to-talk through the button, audio to a speech API, reply spoken through
+   the speaker. Separate module, API key in `Secrets.h`; needed for Russian or free-form questions.
+5. Sound clips for memes (WAV next to the `.cba`), statistics of finished timers on the eMMC, OTA updates.
+
+## Not verified yet
+
+Written and compiled, checked on board 2 only through the serial console (timer logic, eMMC mount / format,
+I2S start-up, I2C probe). Not yet seen working: anything on the display, sound output, microphone,
+accelerometer drivers, Wi-Fi weather fetch, meme upload and playback.

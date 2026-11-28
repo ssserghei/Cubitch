@@ -4,3 +4,7 @@ build/
 *.map
 emmc_backup/
 Secrets.h
+media_src/
+out/
+*.cba
+__pycache__/
