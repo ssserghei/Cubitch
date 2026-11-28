@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <StreamString.h>
+#include <esp_core_dump.h>
 #include "Config.h"
 #include "Settings.h"
 #include "Imu.h"
@@ -326,10 +327,80 @@ static void render() {
 }
 
 // ---------- console ----------
+// ---------- boot log ----------
+// Every start is written to /emmc/boot.log: why it restarted, how long the previous run lasted, how low the
+// internal heap got and what the cube was doing. If the previous run crashed, the core dump kept in flash is
+// summarised (task, program counter, backtrace) and then erased. "bootlog" on the console prints the file.
+#define BOOT_LOG EMMC_MOUNT "/boot.log"
+RTC_NOINIT_ATTR static struct { uint32_t magic, uptime, minHeap; char doing[20]; } lastRun;  // survives a reset, not a power cut
+static const uint32_t LAST_RUN_MAGIC = 0xC0B17C4A;
+static const char *resetReasonText();
+
+static void bootLogWrite(const String &line) {
+  struct stat st;
+  if (stat(BOOT_LOG, &st) == 0 && st.st_size > 64 * 1024) unlink(BOOT_LOG);  // start over rather than grow for ever
+  int fd = ::open(BOOT_LOG, O_WRONLY | O_CREAT | O_APPEND, 0666);
+  if (fd < 0) return;
+  write(fd, line.c_str(), line.length());
+  write(fd, "\n", 1);
+  close(fd);
+}
+static void bootLogStart() {
+  char b[200];
+  String line = String("boot ") + CUBITCH_VERSION + " (" + __DATE__ + " " + __TIME__ + "), reset: " + resetReasonText();
+  if (lastRun.magic == LAST_RUN_MAGIC && esp_reset_reason() != ESP_RST_POWERON) {
+    lastRun.doing[sizeof lastRun.doing - 1] = 0;
+    snprintf(b, sizeof b, "; previous run %lu s, lowest internal heap %lu B, was: %s", (unsigned long)lastRun.uptime,
+             (unsigned long)lastRun.minHeap, lastRun.doing);
+    line += b;
+  }
+  if (esp_core_dump_image_check() == ESP_OK) {
+    esp_core_dump_summary_t *sum = (esp_core_dump_summary_t *)malloc(sizeof(esp_core_dump_summary_t));
+    if (sum && esp_core_dump_get_summary(sum) == ESP_OK) {
+      snprintf(b, sizeof b, "\n  CRASH in task '%s', pc 0x%08lx, cause %lu, backtrace:", sum->exc_task, (unsigned long)sum->exc_pc,
+               (unsigned long)sum->ex_info.exc_cause);
+      line += b;
+      for (uint32_t i = 0; i < sum->exc_bt_info.depth && i < 16; i++) { snprintf(b, sizeof b, " 0x%08lx", (unsigned long)sum->exc_bt_info.bt[i]); line += b; }
+    } else line += "\n  CRASH: a core dump was stored but could not be read";
+    free(sum);
+    esp_core_dump_image_erase();
+  }
+  Serial.println(line);
+  bootLogWrite(line);
+  lastRun.magic = LAST_RUN_MAGIC;
+  lastRun.uptime = 0;
+  lastRun.minHeap = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  strcpy(lastRun.doing, "starting");
+}
+static void bootLogPrint(Print &out) {
+  int fd = ::open(BOOT_LOG, O_RDONLY);
+  if (fd < 0) { out.print("no boot log (eMMC not mounted?)\r\n"); return; }
+  off_t size = lseek(fd, 0, SEEK_END);
+  lseek(fd, size > 3000 ? size - 3000 : 0, SEEK_SET);  // the last few starts
+  char buf[256];
+  int n;
+  while ((n = read(fd, buf, sizeof buf)) > 0)
+    for (int i = 0; i < n; i++) { if (buf[i] == '\n') out.print('\r'); out.print(buf[i]); }
+  close(fd);
+}
+
+// Why the cube last restarted: tells a crash or a watchdog from a power cycle.
+static const char *resetReasonText() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software restart";
+    case ESP_RST_PANIC: return "CRASH (panic)";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_BROWNOUT: return "BROWNOUT (supply dipped)";
+    case ESP_RST_USB: return "USB";
+    default: return "other";
+  }
+}
+
 static void printStatus(Print &out) {
   WeatherData w = weather.get();
-  out.printf("Cubitch %s built %s %s | heap %u (internal %u) | PSRAM %u of %u free | uptime %lu s\r\n", CUBITCH_VERSION, __DATE__, __TIME__, ESP.getFreeHeap(),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram(), ESP.getPsramSize(), millis() / 1000);
+  out.printf("Cubitch %s built %s %s | heap %u (internal %u) | PSRAM %u of %u free | uptime %lu s | last reset: %s\r\n", CUBITCH_VERSION, __DATE__, __TIME__, ESP.getFreeHeap(),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram(), ESP.getPsramSize(), millis() / 1000, resetReasonText());
   out.printf("IMU: %s", imu.name());
   if (imu.present()) out.printf(" @0x%02X", imu.address());
   out.printf(" | face %s | axis map %d %d %d\r\n", faceName(orient.face()), settings.axisMap[0], settings.axisMap[1], settings.axisMap[2]);
@@ -367,6 +438,7 @@ static void help(Print &out) {
     "  rot <face> <0..3>           screen rotation for a face\r\n"
     "  axis <a> <b> <c>            accelerometer mounting, e.g. 'axis 1 2 3' or 'axis -2 1 3'\r\n"
     "  imu                         I2C scan + raw acceleration\r\n"
+    "  bootlog                     the last starts: reset reason, previous run, crash backtrace if any\r\n"
     "  claude [clear|token <t>]    Claude Code sessions seen through the hooks / forget them / set the token\r\n"
     "  claude ignore a,b           projects (folder names) that are never shown; empty list = show all\r\n"
     "  claude alias a=Name,b=Other show a project under another name\r\n"
@@ -420,6 +492,8 @@ static void handleLine(String line, Print &out) {
   } else if (cmd == "axis" && sscanf(arg.c_str(), "%d %d %d", &a, &b, &c) == 3 && abs(a) >= 1 && abs(a) <= 3 && abs(b) >= 1 && abs(b) <= 3 && abs(c) >= 1 && abs(c) <= 3) {
     settings.axisMap[0] = a; settings.axisMap[1] = b; settings.axisMap[2] = c; settings.save();
     out.printf("axis map %d %d %d\r\n", a, b, c);
+  } else if (cmd == "bootlog") {
+    bootLogPrint(out);
   } else if (cmd == "claude") {
     if (arg == "clear") claude.clear();
     else if (arg.startsWith("token ") && arg.length() > 9) { settings.claudeToken = arg.substring(6); settings.claudeToken.trim(); settings.save(); }
@@ -719,6 +793,7 @@ void setup() {
   ui.showMessage("CUBITCH", "v" CUBITCH_VERSION, Ui::CYAN);
 
   bool haveEmmc = memes.begin();  // formats a blank eMMC on the first boot (takes a while)
+  bootLogStart();
   web.status = webStatus;
   web.command = webCommand;
   web.wifi = webWifi;
@@ -772,6 +847,27 @@ void loop() {
   if (ballMeme && (int32_t)(millis() - ballMemeAt) >= 0) {
     meme(ballMeme, true);
     ballMeme = nullptr;
+  }
+  {  // remember what was going on, for the boot log of the next start
+    static uint32_t t = 0;
+    static bool stamped = false;
+    if (millis() - t > 2000) {
+      t = millis();
+      lastRun.uptime = millis() / 1000;
+      lastRun.minHeap = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+      const char *doing = memes.playing() ? "meme" : ballActive ? "8 ball" : calStep ? "calibration" : voice.isListening() ? "voice command" :
+                          claude.top(millis()) ? "claude screen" : pomo.state() == Pomodoro::RUNNING ? "timer" : "idle";
+      strlcpy(lastRun.doing, doing, sizeof lastRun.doing);
+      if (!stamped && weather.timeValid() && weather.get().valid) {  // clock and time zone are known after the first weather reply
+        stamped = true;
+        time_t now = time(nullptr) - millis() / 1000;
+        struct tm tmv;
+        localtime_r(&now, &tmv);
+        char b[48];
+        strftime(b, sizeof b, "  started at %Y-%m-%d %H:%M:%S", &tmv);
+        bootLogWrite(b);
+      }
+    }
   }
   pollWeatherMeme();
   pollVoice();

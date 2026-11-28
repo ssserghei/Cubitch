@@ -179,8 +179,13 @@ class Ui {
       cSecs = UINT32_MAX;
       cPos = -1;
       cBlink = 2;
+      cCrit = -1;
       g()->fillScreen(BLACK);
-      text("CLAUDE", 30, 2, GREY);
+      if (working + waiting > 1) {  // several sessions: the header counts them
+        char b[32];
+        snprintf(b, sizeof b, "%d working  %d waiting", working, waiting);
+        text(b, 34, 1, GREY);
+      } else text("CLAUDE", 30, 2, GREY);
       int len = fitU(FONT_BIG, cs.project, 176);
       drawU(FONT_BIG, 120 - widthU(FONT_BIG, cs.project, len) / 2, 54, cs.project, len, WHITE);
       const char *word = cs.state == CL::WAITING ? "NEEDS YOU" : cs.state == CL::ERROR ? "ERROR" : cs.state == CL::DONE ? "DONE" : "WORKING";
@@ -194,11 +199,6 @@ class Ui {
         len = fitU(FONT_SMALL, rest, 170);
         drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, rest, len) / 2, 124 + FONT_SMALL.h + 1, rest, len, GREY);
       }
-      if (working + waiting > 1) {
-        char b[32];
-        snprintf(b, sizeof b, "%d working  %d waiting", working, waiting);
-        text(b, 188, 1, GREY);
-      }
       if (cs.state == CL::DONE || cs.state == CL::ERROR)
         for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, color);
     }
@@ -208,8 +208,9 @@ class Ui {
       char b[12];
       if (secs < 3600) snprintf(b, sizeof b, " %02lu:%02lu ", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
       else snprintf(b, sizeof b, " %luh%02lu ", (unsigned long)(secs / 3600), (unsigned long)(secs / 60 % 60));
-      text(b, 162, 2, GREY, BLACK);
+      text(b, 160, 2, GREY, BLACK);
     }
+    critter(cs.state, now);
     if (cs.state == CL::WORKING) {  // a bright arc runs round the ring
       int pos = (now / 60) % SEGS;
       if (pos != cPos) {
@@ -374,7 +375,7 @@ class Ui {
   uint8_t rotation = 0, brightness = 80;
   bool pwm = false, pwmOld = false, lit = true, activeLow = false;
   // caches
-  int cSegs = 0, cMinute = -1, cPos = -1, cBlink = 2;
+  int cSegs = 0, cMinute = -1, cPos = -1, cBlink = 2, cCrit = -1;
   uint32_t cVersion = 0;
   uint32_t cSecs = 0, cUpdated = 0;
   uint16_t cColor = 0;
@@ -424,6 +425,61 @@ class Ui {
       x += f.glyphs[gi].adv;
     }
   }
+  // The cube's own little pixel creature under the Claude status. 12 x 8 cells of 4 px:
+  //   working: shuffles from foot to foot and blinks      waiting: hops and waves, eyes wide
+  //   done:    happy eyes, a small bounce                  error:   droops, a tear rolls down
+  void critter(ClaudeLink::State st, uint32_t now) {
+    int phase = now / 200;
+    if (phase == cCrit) return;
+    cCrit = phase;
+    using CL = ClaudeLink;
+    const int P = 4, W = 12, X0 = 120 - W * P / 2, Y0 = 182;
+    const uint16_t FUR = st == CL::ERROR ? rgb(150, 112, 100) : rgb(222, 122, 86), INK = rgb(34, 18, 12), SHINE = WHITE, TEAR = rgb(90, 170, 255);
+    g()->fillRect(X0 - 6, Y0 - 5, W * P + 12, 8 * P + 8, BLACK);
+    static const char *const body[6] = {
+      "..o......o..",  // ears
+      "..oooooooo..",
+      ".oooooooooo.",
+      ".oooooooooo.",
+      ".oooooooooo.",
+      ".oooooooooo.",
+    };
+    int dx = 0, dy = 0;
+    bool stepA = (phase / 2) & 1;
+    if (st == CL::WORKING) dx = ((phase / 4) & 1) ? 1 : -1;
+    else if (st == CL::WAITING) dy = (phase & 3) < 2 ? -4 : 0;
+    else if (st == CL::DONE) dy = (phase % 6) == 0 ? -3 : 0;
+    else if (st == CL::ERROR) dy = 2;
+    auto cell = [&](int cx, int cy, uint16_t color) { g()->fillRect(X0 + dx + cx * P, Y0 + dy + cy * P, P, P, color); };
+    for (int y = 0; y < 6; y++)
+      for (int x = 0; x < W; x++)
+        if (body[y][x] == 'o') cell(x, y, FUR);
+    // arms: out to the sides, or one of them waving while it waits
+    if (st == CL::WAITING) { cell(0, stepA ? 1 : 2, FUR); cell(11, stepA ? 2 : 1, FUR); }
+    else { cell(0, 4, FUR); cell(11, 4, FUR); }
+    // feet: shuffle while working, together otherwise
+    bool apart = st == CL::WORKING ? stepA : st == CL::WAITING ? dy == 0 : true;
+    if (st == CL::WORKING && !stepA) { cell(3, 6, FUR); cell(8, 6, FUR); cell(3, 7, FUR); cell(8, 7, FUR); }
+    else if (apart) { cell(2, 6, FUR); cell(9, 6, FUR); cell(1, 7, FUR); cell(2, 7, FUR); cell(9, 7, FUR); cell(10, 7, FUR); }
+    else { cell(3, 6, FUR); cell(8, 6, FUR); }
+    // eyes
+    const int L = 3, R = 8;
+    if (st == CL::DONE) {  // ^ ^
+      for (int e : {L, R}) { cell(e, 2, INK); cell(e - 1, 3, INK); cell(e + 1, 3, INK); }
+    } else if (st == CL::WAITING) {  // wide open, with a highlight
+      for (int e : {L, R}) { g()->fillRect(X0 + dx + e * P - 1, Y0 + dy + 2 * P, P + 3, P * 2, INK); g()->drawPixel(X0 + dx + e * P, Y0 + dy + 2 * P + 1, SHINE); }
+    } else if (st == CL::ERROR) {  // half shut, and a tear
+      for (int e : {L, R}) cell(e, 3, INK);
+      int drop = phase % 5;
+      if (drop < 4) g()->fillRect(X0 + dx + L * P + 1, Y0 + dy + (4 + drop) * P, 2, 3, TEAR);
+      cell(5, 5, INK); cell(6, 5, INK);  // a flat little mouth
+    } else if (phase % 17 == 0) {  // blink
+      for (int e : {L, R}) cell(e, 3, INK);
+    } else {
+      for (int e : {L, R}) { cell(e, 2, INK); cell(e, 3, INK); }
+    }
+  }
+
   // How many bytes of s fit into 'room' pixels (whole characters only).
   static int fitU(const FontU &f, const char *s, int room) {
     int w = 0;
