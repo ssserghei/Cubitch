@@ -12,7 +12,7 @@
 
 class Ui {
  public:
-  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE, CLAUDE };
+  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE, CLAUDE, DEVICE };
 
   static constexpr uint16_t ORANGE = 0xFC60;
   static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2104, RED = 0xF9C7, GREEN = 0x3666,
@@ -167,37 +167,63 @@ class Ui {
     return true;
   }
 
-  // Claude Code status: project, state, current tool, time in this state; a ring that spins while it
-  // works and blinks while it waits for the user. 'others' = sessions besides the one shown.
-  void showClaude(const ClaudeLink::Session &cs, int working, int waiting, uint32_t version, uint32_t now) {
+  // Claude Code status. Top: one dot per known session, coloured by state. Middle: the session that matters
+  // most - project, state, current tool or message, time in that state. Below: up to two more sessions as
+  // "dot name state time". Bottom: the creature. The ring spins while it works and blinks while it waits.
+  static uint16_t claudeColor(ClaudeLink::State s) {
+    return s == ClaudeLink::WAITING ? ORANGE : s == ClaudeLink::ERROR ? RED : s == ClaudeLink::DONE ? GREEN : s == ClaudeLink::WORKING ? CYAN : GREY;
+  }
+  static void claudeAge(char *b, size_t n, uint32_t secs) {
+    if (secs < 3600) snprintf(b, n, "%lu:%02lu", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
+    else snprintf(b, n, "%luh%02lu", (unsigned long)(secs / 3600), (unsigned long)(secs / 60 % 60));
+  }
+  void showClaude(const ClaudeLink &link, const ClaudeLink::Session &cs, uint32_t now) {
     const int SEGS = 60;
     using CL = ClaudeLink;
-    uint16_t color = cs.state == CL::WAITING ? ORANGE : cs.state == CL::ERROR ? RED : cs.state == CL::DONE ? GREEN : CYAN;
-    if (screen != CLAUDE || version != cVersion) {
+    uint16_t color = claudeColor(cs.state);
+    // the other sessions that are doing something, most important first
+    const CL::Session *others[CL::MAX];
+    int nOthers = 0, total = 0;
+    for (const CL::Session &s : link.sessions) {
+      if (!s.used) continue;
+      total++;
+      if (&s != &cs && s.state != CL::IDLE) others[nOthers++] = &s;
+    }
+    for (int i = 0; i < nOthers; i++)
+      for (int j = i + 1; j < nOthers; j++)
+        if (others[j]->state > others[i]->state) { const CL::Session *t = others[i]; others[i] = others[j]; others[j] = t; }
+    bool compact = nOthers > 0;
+    const int timeY = compact ? 126 : 152;
+
+    if (screen != CLAUDE || link.version != cVersion) {
       enter(CLAUDE);
-      cVersion = version;
+      cVersion = link.version;
       cSecs = UINT32_MAX;
       cPos = -1;
       cBlink = 2;
       cCrit = -1;
       g()->fillScreen(BLACK);
-      if (working + waiting > 1) {  // several sessions: the header counts them
-        char b[32];
-        snprintf(b, sizeof b, "%d working  %d waiting", working, waiting);
-        text(b, 34, 1, GREY);
-      } else text("CLAUDE", 30, 2, GREY);
-      int len = fitU(FONT_BIG, cs.project, 176);
-      drawU(FONT_BIG, 120 - widthU(FONT_BIG, cs.project, len) / 2, 54, cs.project, len, WHITE);
+      text("CLAUDE", 20, 1, GREY);
+      int x = 120 - (total - 1) * 7;  // one dot per session, idle ones included
+      for (const CL::Session &s : link.sessions) {
+        if (!s.used) continue;
+        if (&s == &cs) g()->drawCircle(x, 38, 6, WHITE);
+        g()->fillCircle(x, 38, 4, claudeColor(s.state));
+        x += 14;
+      }
+      int len = fitU(FONT_BIG, cs.project, 170);
+      drawU(FONT_BIG, 120 - widthU(FONT_BIG, cs.project, len) / 2, 48, cs.project, len, WHITE);
       const char *word = cs.state == CL::WAITING ? "NEEDS YOU" : cs.state == CL::ERROR ? "ERROR" : cs.state == CL::DONE ? "DONE" : "WORKING";
-      text(word, 92, 3, color);
+      text(word, 76, 3, color);
       const char *line = cs.state == CL::WORKING ? cs.tool : cs.note;
-      len = fitWordsU(FONT_SMALL, line, 186);
-      drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, line, len) / 2, 124, line, len, cs.state == CL::WORKING ? WHITE : GREY);
-      const char *rest = line + len;  // a second line for a long note
+      uint16_t lineColor = cs.state == CL::WORKING ? WHITE : GREY;
+      len = compact ? fitU(FONT_SMALL, line, 190) : fitWordsU(FONT_SMALL, line, 190);
+      drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, line, len) / 2, 106, line, len, lineColor);
+      const char *rest = line + len;  // a second line for a long note, when there is room for it
       while (*rest == ' ') rest++;
-      if (*rest) {
-        len = fitU(FONT_SMALL, rest, 170);
-        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, rest, len) / 2, 124 + FONT_SMALL.h + 1, rest, len, GREY);
+      if (*rest && !compact) {
+        len = fitU(FONT_SMALL, rest, 184);
+        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, rest, len) / 2, 106 + FONT_SMALL.h + 1, rest, len, GREY);
       }
       if (cs.state == CL::DONE || cs.state == CL::ERROR)
         for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, color);
@@ -205,10 +231,30 @@ class Ui {
     uint32_t secs = (now - cs.since) / 1000;
     if (secs != cSecs) {
       cSecs = secs;
-      char b[12];
-      if (secs < 3600) snprintf(b, sizeof b, " %02lu:%02lu ", (unsigned long)(secs / 60), (unsigned long)(secs % 60));
-      else snprintf(b, sizeof b, " %luh%02lu ", (unsigned long)(secs / 3600), (unsigned long)(secs / 60 % 60));
-      text(b, 160, 2, GREY, BLACK);
+      char b[12], t[20];
+      claudeAge(b, sizeof b, secs);
+      snprintf(t, sizeof t, " %s ", b);
+      text(t, timeY, 2, GREY, BLACK);
+      // the list of the other sessions is redrawn every second with its times
+      if (compact) {
+        g()->fillRect(34, 146, 172, 34, BLACK);
+        for (int i = 0; i < nOthers && i < 2; i++) {
+          const CL::Session &o = *others[i];
+          char row[64];
+          if (i == 1 && nOthers > 2) snprintf(row, sizeof row, "+%d more", nOthers - 1);
+          else {
+            claudeAge(b, sizeof b, (now - o.since) / 1000);
+            char name[20];
+            strlcpy(name, o.project, sizeof name);
+            name[fitU(FONT_SMALL, name, 78)] = 0;
+            snprintf(row, sizeof row, "%s %s %s", name, CL::stateName(o.state), b);
+          }
+          int w = widthU(FONT_SMALL, row, strlen(row)), y = 146 + i * 17;
+          int x = 120 - (w + 12) / 2;
+          if (!(i == 1 && nOthers > 2)) g()->fillCircle(x + 3, y + 8, 3, claudeColor(o.state));
+          drawU(FONT_SMALL, x + 12, y, row, strlen(row), i == 1 && nOthers > 2 ? GREY : WHITE);
+        }
+      }
     }
     critter(cs.state, now);
     if (cs.state == CL::WORKING) {  // a bright arc runs round the ring
@@ -224,6 +270,53 @@ class Ui {
         for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, on ? color : DARK);
       }
     }
+    flush();
+  }
+
+  // Device status ("system check"): the address in the middle, facts appearing line by line like a boot
+  // console, three gauges sweeping up on the ring: left = Wi-Fi signal, right = free internal RAM, bottom =
+  // free eMMC. t = ms since the screen was opened.
+  struct DeviceInfo {
+    char title[24], ip[20], lines[6][36];
+    uint8_t wifiPct, ramPct, emmcPct;  // 0..100, how good / how free
+  };
+  void showDevice(const DeviceInfo &di, uint32_t t) {
+    const int SEGS = 60;
+    if (screen != DEVICE) {
+      enter(DEVICE);
+      cPos = -1;
+      cSegs = -1;
+      g()->fillScreen(BLACK);
+      for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, DARK);
+      text(di.title, 24, 1, GREY);
+      int len = fitU(FONT_BIG, di.ip, 190);
+      drawU(FONT_BIG, 120 - widthU(FONT_BIG, di.ip, len) / 2, 40, di.ip, len, CYAN);
+    }
+    // gauges: three arcs of 16 segments each, with gaps; they fill up during the first second
+    int grow = t / 10;
+    if (grow > 100) grow = 100;
+    if (grow != cPos) {
+      cPos = grow;
+      struct { int from; uint8_t pct; uint16_t color; } arcs[3] = {{42, di.wifiPct, CYAN}, {2, di.ramPct, GREEN}, {22, di.emmcPct, ORANGE}};
+      for (auto &a : arcs) {
+        int lit = 16 * (a.pct < grow ? a.pct : grow) / 100;
+        for (int i = 0; i < 16; i++) ringSeg((a.from + i) % SEGS, SEGS, i < lit ? a.color : rgb(60, 60, 60));
+      }
+    }
+    // facts, one every 140 ms
+    int shown = t / 140;
+    if (shown > 6) shown = 6;
+    if (shown != cSegs) {
+      for (int i = cSegs < 0 ? 0 : cSegs; i < shown; i++) {
+        const char *s = di.lines[i];
+        g()->fillRect(116, 72 + i * 19 + 4, 8, 10, BLACK);  // the cursor stood here
+        int len = fitU(FONT_SMALL, s, i < 4 ? 196 : 160);
+        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, s, len) / 2, 72 + i * 19, s, len, i % 2 ? GREY : WHITE);
+      }
+      cSegs = shown;
+    }
+    // a blinking cursor while the list is still printing
+    if (shown < 6) g()->fillRect(116, 72 + shown * 19 + 4, 8, 10, (t / 70) % 2 ? GREEN : BLACK);
     flush();
   }
 

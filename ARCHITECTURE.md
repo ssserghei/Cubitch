@@ -148,7 +148,8 @@ Screen priority: waiting > error > just finished (15 s) > working > finished. Wa
 override the timer screen; working only replaces the idle weather screen. The Pomodoro state machine is never touched.
 
 The hook scripts (`tools/claude-hooks/`) forward stdin unchanged, run as async hooks, time out after 2 s and
-always exit 0.
+always exit 0. They add the project name (`?project=` or the `X-Cubitch-Project` header), taken from the git remote
+`origin` so that worktrees show their repository; without it the cube falls back to the folder name in `cwd`.
 
 ## Gestures
 
