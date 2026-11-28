@@ -24,6 +24,13 @@ struct Settings {
   bool russian = true;       // language of the Magic 8 Ball answers
   bool voice = true;         // offline voice commands (needs PSRAM, the model partition and the microphone)
   bool phrases = true;       // recorded phrases from /emmc/sounds instead of melodies, where an event has them
+  // New Year intro (Festive.h): plays on this many more power-ons, then counts down to 0. "xmas left 3" re-arms it.
+  uint8_t xmasLeft = 3;
+  String xmasLine1, xmasLine2;  // greeting under the tree; empty = "С Новым годом!" / "2027" (English: Happy New Year!)
+  // Demo mode: an attract loop through the features. Starts after the intro, and after demoIdleMin minutes of
+  // nobody touching the cube (0 = never by itself).
+  bool demoAfterIntro = true;
+  uint16_t demoIdleMin = 0;
   // Timer length per face in minutes; 0 = no timer on that face.
   uint16_t faceMinutes[FACE_COUNT] = {0, 0, 25, 5, 15, 45};
   // Screen rotation (0..3) that makes the text upright on each face.
@@ -51,6 +58,11 @@ struct Settings {
     blActiveLow = p.getBool("blpol", blActiveLow);
     voice = p.getBool("voice", voice);
     phrases = p.getBool("phr", phrases);
+    xmasLeft = p.getUChar("xmasN", xmasLeft);
+    xmasLine1 = p.getString("xmas1", xmasLine1);
+    xmasLine2 = p.getString("xmas2", xmasLine2);
+    demoAfterIntro = p.getBool("demoX", demoAfterIntro);
+    demoIdleMin = p.getUShort("demoIdle", demoIdleMin);
     russian = p.getBool("ru", russian);
     claudeToken = p.getString("ctoken", claudeToken);
     claudeIgnore = p.getString("cignore", claudeIgnore);
@@ -78,6 +90,11 @@ struct Settings {
     p.putBool("blpol", blActiveLow);
     p.putBool("voice", voice);
     p.putBool("phr", phrases);
+    p.putUChar("xmasN", xmasLeft);
+    p.putString("xmas1", xmasLine1);
+    p.putString("xmas2", xmasLine2);
+    p.putBool("demoX", demoAfterIntro);
+    p.putUShort("demoIdle", demoIdleMin);
     p.putBool("ru", russian);
     p.putString("ctoken", claudeToken);
     p.putString("cignore", claudeIgnore);

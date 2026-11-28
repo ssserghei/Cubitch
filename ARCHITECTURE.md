@@ -35,6 +35,8 @@ All modules are header-only classes next to `cubitch.ino`; only the sketch knows
 | `Web.h` | HTTP: page, status JSON, console commands, memes, screen mirror, OTA, mDNS `cubitch.local` | WebServer |
 | `Claude.h` | Claude Code sessions from hook events: states, priorities, reminders (no I/O) | – |
 | `EightBall.h` | Magic 8 Ball answers: built-in lists, files on the eMMC, random pick | – |
+| `Festive.h` | New Year intro: Christmas tree scene (any `Adafruit_GFX`) and Jingle Bells as a note list | Adafruit_GFX, FontU |
+| `Demo.h` | demo mode: scene order, durations, captions (no I/O) | – |
 | `FontU.h` | generated Latin + Cyrillic bitmap fonts (two sizes) for UTF-8 text | – |
 | `Voice.h` | offline voice: wake word "Hi ESP" + English commands, events polled by the app | ESP_SR |
 | `cubitch.ino` | the app: wiring events to modules, serial console | all |
@@ -197,6 +199,30 @@ buffers on demand; about 75 KB of internal RAM stays free. Flash: see the partit
 
 Limits: English commands and a fixed wake phrase only; changing either means building models with ESP-IDF.
 Recognition quality with the real microphone is not measured yet. Next: a cloud assistant as a separate module.
+
+## New Year intro and demo mode
+
+The cube is a present. On the first power-ons (`settings.xmasLeft`, 3 by default) it skips the boot meme and plays
+the intro instead: a night sky with snow, a Christmas tree that grows up, a star, blinking garland lights on the beat,
+presents, the greeting ("С Новым годом!" / "2027", or `xmas text <line1>|<line2>`) and fireworks over the last chorus,
+to Jingle Bells (public domain) synthesised in `Sound`: a music-box timbre (overtones, decaying), an oom-pah bass as the
+note's second voice and a sleigh-bell noise tick on beats 2 and 4 (`Sound::Note::hz2`, `timbre`). The song (about
+63 s) is fed into the sound queue a few notes at a time by `pollIntro()`. After the song a recorded greeting plays if
+`/emmc/sounds/new_year/` has one. One power-on is used up once the intro has run 10 s or was skipped with the button.
+While it plays, flips only turn the picture (people turn a present in their hands), shakes are ignored, voice
+recognition is paused and nothing else talks; the button skips to the demo.
+
+The demo is an attract loop: weather (a sample winter day without Wi-Fi), the timer (a pretend 25 min one at 40x),
+Magic 8 Ball, dice, a pretend Claude Code session, voice commands, a meme from the eMMC (left out when there is none)
+and the New Year scene. Each scene has a caption (title + hint, Russian or English with `lang`) composed in a strip of
+its own over the bottom of the frame, so the screens and their caches are untouched. It starts after the intro
+(`demo intro on|off`), from the console / web page (`demo`), or by itself after `demo idle <min>` minutes of nobody
+touching the cube on the weather screen (0 = never, the default). It ends on the button, any flip (which then does
+what a flip does), a shake or a roll, a voice command, a console command, or a Claude Code session that needs you.
+
+Before giving the cube away: `xmas left 3` (the counter is used up by testing), set the greeting, and optionally
+record a phrase into `new_year`. Previews on the PC without the board: `tools/xmas_preview` (GIF of the scene, WAV of
+the tune, same code / same formula).
 
 ## Web interface
 

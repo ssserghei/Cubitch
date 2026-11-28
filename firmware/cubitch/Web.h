@@ -85,6 +85,13 @@ An event with phrases speaks a random one instead of its melody; events without 
 <div class=row style="margin-top:6px"><button onclick=ballSave()>Save answers</button><button onclick="$('ball').value='';ballSave()">Restore the classic 20</button></div>
 <div class=mut style="margin-top:6px">One answer per line. First character: + yes, ? maybe, - no. Memes for the three kinds go into the events 8ball_yes, 8ball_maybe, 8ball_no.</div></section>
 <div class=grid>
+<section><h2>New Year &amp; demo <span class=tag id=xst></span></h2>
+<div class=row><button class=p onclick="cmd('xmas')">Play the New Year intro</button><button onclick="cmd('xmas stop')">Stop it</button>
+plays on the next <input type=number id=xleft min=0 max=20 style="width:4em"> power-ons <button onclick="cmd('xmas left '+xleft.value)">Set</button></div>
+<div class=row style="margin-top:6px">Greeting <input id=x1 placeholder="С Новым годом!"><input id=x2 placeholder="2027"><button onclick="cmd('xmas text '+x1.value+'|'+x2.value)">Save</button></div>
+<div class=row style="margin-top:6px"><button onclick="cmd('demo')">Start demo</button><button onclick="cmd('demo off')">Stop demo</button>
+<label><input type=checkbox id=dx onchange="cmd('demo intro '+(this.checked?'on':'off'))"> after the intro</label>
+and by itself after <input type=number id=didle min=0 max=1440 style="width:4em"> min idle <button onclick="cmd('demo idle '+didle.value)">Set</button><span class=mut>0 = never</span></div></section>
 <section><h2>Wi-Fi <span class=tag id=wst></span></h2><div class=row><input id=ssid placeholder=network><input id=pass type=password placeholder=password>
 <button onclick=setWifi()>Save and connect</button></div><div class=mut id=wifi style="margin-top:6px"></div></section>
 <section><h2>System <span class=tag id=ver></span></h2><div class=mut id=sys></div>
@@ -107,11 +114,13 @@ $('wtext').textContent=w.valid?w.text:s.wifi.state;$('wmore').textContent=w.vali
 $('face').textContent='now: '+s.faceName;$('imu').textContent=s.imu;$('ver').textContent='v'+s.ver;$('wst').textContent=s.wifi.state;
 $('wifi').textContent=s.wifi.ap?'Access point Cubitch-Setup is on (192.168.4.1)':'';$('sys').textContent='free heap '+Math.round(s.heap/1024)+' KB';
 $('emmc').textContent=s.emmc.ok?s.emmc.free.toFixed(2)+' GB free of '+s.emmc.total.toFixed(2):'eMMC not mounted';
+$('xst').textContent=(s.xmas.on?'intro playing · ':'')+(s.demo.on?'demo: '+s.demo.scene:'demo off');
+if(document.activeElement!=xleft)xleft.value=s.xmas.left;
 const cl=s.claude;$('cst').textContent=cl.events+' events';$('csess').innerHTML=cl.sessions.length?cl.sessions.map(q=>`<div><b>${q.project}</b> · ${q.state}${q.tool?' · '+q.tool:''}${q.note?' · '+q.note:''} <span class=mut>${Math.floor(q.secs/60)}:${String(q.secs%60).padStart(2,'0')}</span></div>`).join(''):'no sessions yet';
 if(!built){$('cign').value=cl.ignore;$('cali').value=cl.alias;const ev=['SessionStart','UserPromptSubmit','PreToolUse','PostToolUse','PostToolUseFailure','PermissionRequest','Notification','Stop','StopFailure','SessionEnd'],
 h={type:'command',command:'curl',args:['-s','-m','2','-o',navigator.platform.startsWith('Win')?'NUL':'/dev/null','-H','X-Cubitch-Token: '+cl.token,'-H','Content-Type: application/json','--data-binary','@-','http://'+location.host+'/api/claude'],async:true,timeout:5},
 o={hooks:{}};ev.forEach(e=>o.hooks[e]=[{hooks:[h]}]);$('chook').value=JSON.stringify(o,null,1);
-built=true;$('lat').value=s.lat;$('lon').value=s.lon;$('vol').value=s.vol;$('bl').value=s.bl;$('ssid').value=s.wifi.ssid;$('men').checked=s.memes;$('sen').checked=s.phrases;$('lng').value=s.lang;ballLoad();
+built=true;$('lat').value=s.lat;$('lon').value=s.lon;$('vol').value=s.vol;$('bl').value=s.bl;$('ssid').value=s.wifi.ssid;$('men').checked=s.memes;$('sen').checked=s.phrases;$('x1').value=s.xmas.l1;$('x2').value=s.xmas.l2;$('dx').checked=s.demo.intro;$('didle').value=s.demo.idle;$('lng').value=s.lang;ballLoad();
 $('faces').innerHTML=s.faces.map((f,i)=>`<tr><td>${f.name}<td><input type=number min=0 max=600 value=${f.min} onchange="cmd('min ${i} '+this.value)">
 <td><select onchange="cmd('rot ${i} '+this.value)">${[0,1,2,3].map(r=>`<option value=${r} ${r==f.rot?'selected':''}>${r*90}°`).join('')}</select>
 <td><button onclick="cmd('face ${i}')">Flip here</button>`).join('')}}catch(e){$('sub').textContent='cube not reachable'}}

@@ -9,6 +9,7 @@
 #include "Claude.h"
 #include "Pomodoro.h"
 #include "Weather.h"
+#include "Festive.h"
 
 class Ui {
  public:
@@ -54,6 +55,23 @@ class Ui {
   void invalidate() { screen = NONE; }
   // The UI frame as drawn (RGB565, 240x240, not rotated), or nullptr without PSRAM. Memes are not in it.
   const uint16_t *frame() const { return canvas ? canvas->getBuffer() : nullptr; }
+
+  // New Year scene (Festive.h): one frame at t ms since the scene started.
+  void drawXmas(uint32_t t, const char *line1, const char *line2, bool fireworks) {
+    if (screen != MESSAGE) enter(MESSAGE);
+    Xmas::draw(*g(), t, line1, line2, fireworks);
+    flush();
+  }
+
+  // Demo mode caption: a dimmed band near the bottom edge with a title and a hint (UTF-8, Cyrillic is fine),
+  // laid over whatever screen is shown. Empty title = no caption. Needs the PSRAM frame buffer.
+  void setCaption(const char *title, const char *hint = "") {
+    String t = title ? title : "", h = hint ? hint : "";
+    if (t == capTitle && h == capHint) return;
+    capTitle = t;
+    capHint = h;
+    screen = NONE;  // repaint, so the band appears or goes away at once
+  }
 
   void showMessage(const char *l1, const char *l2 = "", uint16_t color = WHITE) {
     enter(MESSAGE);
@@ -388,8 +406,43 @@ class Ui {
     return canvas ? static_cast<Adafruit_GFX *>(canvas) : static_cast<Adafruit_GFX *>(&tft);
   }
   void flush() {
-    if (canvas && dirty) tft.drawRGBBitmap(0, 0, canvas->getBuffer(), 240, 240);
+    if (canvas && dirty) {
+      if (capTitle.length()) flushWithCaption();
+      else tft.drawRGBBitmap(0, 0, canvas->getBuffer(), 240, 240);
+    }
     dirty = false;
+  }
+  // The caption is composed in a strip of its own, so the frame buffer (and the screen caches) stay untouched.
+  static constexpr int CAP_Y = 174, CAP_H = 46;
+  String capTitle, capHint;
+  uint16_t *capStrip = nullptr;
+  void flushWithCaption() {
+    uint16_t *fb = canvas->getBuffer();
+    if (!capStrip) capStrip = (uint16_t *)malloc(240 * CAP_H * 2);
+    if (!capStrip) { tft.drawRGBBitmap(0, 0, fb, 240, 240); return; }
+    for (int i = 0; i < 240 * CAP_H; i++) {  // the picture underneath at a quarter of its brightness
+      uint16_t p = fb[CAP_Y * 240 + i];
+      capStrip[i] = (p >> 2) & 0x39E7;
+    }
+    for (int x = 40; x < 200; x++) capStrip[x] = ORANGE;  // a thin accent line on top
+    capText(capTitle.c_str(), FONT_MID, 4, WHITE, 196);
+    capText(capHint.c_str(), FONT_SMALL, 25, YELLOW, 150);
+    tft.drawRGBBitmap(0, 0, fb, 240, CAP_Y);
+    tft.drawRGBBitmap(0, CAP_Y, capStrip, 240, CAP_H);
+    tft.drawRGBBitmap(0, CAP_Y + CAP_H, fb + (CAP_Y + CAP_H) * 240, 240, 240 - CAP_Y - CAP_H);
+  }
+  void capText(const char *s, const FontU &font, int y, uint16_t color, int room) {
+    const FontU *f = &font;
+    if (widthU(*f, s, strlen(s)) > room && f == &FONT_MID) f = &FONT_SMALL;
+    int len = fitU(*f, s, room), x = 120 - widthU(*f, s, len) / 2;
+    for (const char *p = s, *end = s + len; p < end;) {
+      int gi = glyphIndex(*f, nextCodepoint(p, end));
+      const uint32_t *rows = f->rows + gi * f->h;
+      for (int r = 0; r < f->h && y + r < CAP_H; r++)
+        for (uint32_t bits = rows[r], c = 0; bits; bits <<= 1, c++)
+          if ((bits & 0x80000000u) && x + (int)c >= 0 && x + (int)c < 240) capStrip[(y + r) * 240 + x + c] = color;
+      x += f->glyphs[gi].adv;
+    }
   }
   // ---- UTF-8 text in the Latin + Cyrillic fonts (FontU.h) ----
   static uint16_t nextCodepoint(const char *&p, const char *end) {

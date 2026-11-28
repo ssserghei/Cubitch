@@ -18,6 +18,7 @@
 #include "Web.h"
 #include "Voice.h"
 #include "EightBall.h"
+#include "Demo.h"
 
 Settings settings;
 static Imu imu;
@@ -30,18 +31,28 @@ static Memes memes;
 static Web web(memes);
 static Voice voice;
 static ClaudeLink claude;
+static Demo demo;
 
 static uint32_t lastAlarm = 0, nextPeek = 0, holdUntil = 0;
 static const char *ballMeme = nullptr;  // meme of the last 8 Ball answer, played a moment later
 static uint32_t ballMemeAt = 0, shakeFreeze = 0, ballStart = 0;
 static String ballText;       // answer being animated
 static bool ballActive = false;
+static uint32_t lastTouch = 0;  // last time someone flipped, shook or pressed: the idle demo waits for this
+static void touch() { lastTouch = millis(); }
+
+// New Year intro (Festive.h): the Christmas tree and Jingle Bells on the first power-ons, then the demo.
+static bool introOn = false, introCounted = false, introSpoke = false;
+static uint32_t introStart = 0;
+static Xmas::Song song;
+static void demoStart();
+static void demoStop(const char *why);
 
 // ---------- memes ----------
 // Events (folder names under /emmc/memes): boot, wake, timer_start, break_start, timer_peek, timer_pause,
 // timer_done, weather_clear, weather_cloudy, weather_fog, weather_rain, weather_snow, weather_storm.
 static bool meme(const char *event, bool popup = false) {
-  if (orient.face() == FACE_DOWN) return false;
+  if (orient.face() == FACE_DOWN || introOn || demo.active()) return false;  // the intro and the demo own the screen
   if (!memes.trigger(event, popup)) return false;
   ui.wake();
   Serial.printf("meme: %s\r\n", event);
@@ -54,7 +65,7 @@ static bool meme(const char *event, bool popup = false) {
 // 8ball_maybe, 8ball_no, dice, dice_1 .. dice_6, claude_waiting, claude_remind, claude_done, claude_error,
 // voice_wake, weather_clear .. weather_storm (same names as the weather memes).
 static bool say(const char *event) {
-  if (!sound.phrase(event)) return false;
+  if (introOn || !sound.phrase(event)) return false;  // nothing talks over the song
   Serial.printf("phrase: %s\r\n", event);
   return true;
 }
@@ -87,8 +98,17 @@ static void onFace(uint8_t f) {
   if (f >= FACE_COUNT) return;
   Serial.printf("face -> %s (%u min)\r\n", faceName(f), settings.faceMinutes[f]);
   static uint8_t prev = FACE_UNKNOWN;
-  bool woke = prev == FACE_DOWN;
+  bool first = prev == FACE_UNKNOWN, woke = prev == FACE_DOWN;
   prev = f;
+  // The intro plays on whichever side is up (it is a present: people turn it in their hands), so a flip only
+  // turns the picture. The first reading after power-on is not a flip either.
+  if (introOn || (demo.active() && first)) {
+    ui.setRotation(settings.faceRotation[f]);
+    ui.invalidate();
+    return;
+  }
+  demoStop("flip");
+  touch();
   ui.setRotation(settings.faceRotation[f]);
   sound.stop();
   memes.stop();
@@ -165,7 +185,9 @@ static void calibratePoll() {
 
 // ---------- Magic 8 Ball ----------
 static void eightBall() {
-  if (orient.face() == FACE_DOWN || calStep) return;
+  if (orient.face() == FACE_DOWN || calStep || introOn) return;
+  demoStop("shake");
+  touch();
   EightBall::Kind kind;
   String answer = EightBall::pick(settings.russian, kind);
   Serial.printf("8 ball: %s\r\n", answer.c_str());
@@ -183,7 +205,9 @@ static void eightBall() {
 }
 // ---------- dice ----------
 static void rollDice() {
-  if (calStep) return;
+  if (calStep || introOn) return;
+  demoStop("dice");
+  touch();
   int value = 1 + esp_random() % 6;
   Serial.printf("dice: %d\r\n", value);
   memes.stop();
@@ -202,6 +226,185 @@ static void rollDice() {
   holdUntil = millis() + 8000;
   ballMeme = ev;  // optional meme per number: events dice_1 .. dice_6
   ballMemeAt = millis() + 3500;
+}
+
+// ---------- New Year intro ----------
+static String xmasLine(int n) {
+  const String &s = n == 1 ? settings.xmasLine1 : settings.xmasLine2;
+  if (s.length()) return s;
+  return n == 1 ? (settings.russian ? "С Новым годом!" : "Happy New Year!") : "2027";
+}
+// manual = started from the console or the web page: it does not count as one of the power-on intros.
+static void introBegin(bool manual) {
+  demoStop("intro");
+  memes.stop();
+  sound.stop();
+  ballActive = false;
+  ballMeme = nullptr;
+  holdUntil = 0;
+  calStep = 0;
+  ui.setCaption("");
+  ui.invalidate();
+  ui.wake();
+  voice.pause();  // the song would wake it up
+  song.reset();
+  introOn = true;
+  introCounted = manual;
+  introSpoke = false;
+  introStart = millis();
+  Serial.printf("New Year intro%s, %u more at power-on\r\n", manual ? " (manual)" : "", settings.xmasLeft);
+}
+static void introCount() {
+  if (introCounted) return;
+  introCounted = true;
+  if (settings.xmasLeft) { settings.xmasLeft--; settings.save(); }
+}
+static void introEnd(bool thenDemo) {
+  if (!introOn) return;
+  introCount();
+  introOn = false;
+  sound.stop();
+  voice.resume();
+  ui.invalidate();
+  if (orient.face() < FACE_COUNT) ui.setRotation(settings.faceRotation[orient.face()]);
+  touch();
+  Serial.print("New Year intro over\r\n");
+  if (thenDemo) demoStart();
+}
+static void pollIntro() {
+  if (!introOn) return;
+  uint32_t t = millis() - introStart;
+  if (t >= 10000) introCount();  // seen long enough: one of the power-on intros is used up
+  if (t >= Xmas::MUSIC_AT) {
+    // A few notes at a time: the sound queue is short, the song has some 150 notes.
+    while (!song.finished() && sound.room() > 2) {
+      Sound::Note n;
+      song.next(n.hz, n.ms, n.hz2, n.timbre);
+      sound.play(n);
+    }
+  }
+  // A recorded greeting after the song, if there is one: /emmc/sounds/new_year/*.wav
+  if (!introSpoke && t >= Xmas::MUSIC_AT + Xmas::SONG_MS + 300) {
+    introSpoke = true;
+    if (sound.phrase("new_year")) Serial.print("phrase: new_year\r\n");
+  }
+  if (t >= Xmas::TOTAL_MS && !sound.speaking()) introEnd(settings.demoAfterIntro);
+}
+
+// ---------- demo mode ----------
+static Pomodoro demoPomo;  // the timer scene runs a pretend timer 40 times faster than real time
+static String demoBall;
+static int demoRoll = -1, demoValue = 1;
+static uint32_t demoFrame = 0;
+static bool demoMemeTried = false, demoNoMemes = false;
+
+static void demoScene() {
+  const char *title, *hint;
+  Demo::Scene sc = demo.scene();
+  if (sc == Demo::MEME && demoNoMemes) { demo.update(millis(), true); sc = demo.scene(); }
+  Demo::caption(sc, settings.russian, title, hint);
+  memes.stop();
+  ui.setCaption(title, hint);
+  ui.invalidate();
+  Serial.printf("demo: %s\r\n", Demo::name(sc));
+  switch (sc) {
+    case Demo::TIMER: demoPomo.start(25, 0); break;
+    case Demo::BALL: { EightBall::Kind k; demoBall = EightBall::upper(EightBall::pick(settings.russian, k)); break; }
+    case Demo::DICE: demoRoll = -1; break;
+    case Demo::VOICE: ui.showMessage("HI ESP!", "voice commands", Ui::CYAN); break;
+    case Demo::MEME: demoMemeTried = false; ui.showMessage("MEMES", "from the eMMC", Ui::ORANGE); break;
+    default: break;
+  }
+}
+static void demoStart() {
+  if (introOn) return;
+  memes.stop();
+  ballActive = false;
+  ballMeme = nullptr;
+  holdUntil = 0;
+  ui.wake();
+  demo.start(millis());
+  demoScene();
+}
+static void demoStop(const char *why) {
+  if (!demo.active()) return;
+  demo.stop();
+  memes.stop();
+  ui.setCaption("");
+  ui.invalidate();
+  if (orient.face() < FACE_COUNT) ui.setRotation(settings.faceRotation[orient.face()]);
+  touch();
+  Serial.printf("demo off (%s)\r\n", why);
+}
+static void pollDemo() {
+  uint32_t now = millis();
+  if (demo.active()) {
+    if (demo.update(now)) demoScene();
+    return;
+  }
+  // By itself after a while of nobody touching the cube, when it would only show the weather.
+  if (settings.demoIdleMin && !introOn && !calStep && !ballActive && !holdUntil && !memes.playing() && pomo.state() == Pomodoro::IDLE &&
+      orient.face() == FACE_UP && !claude.top(now) && now - lastTouch > settings.demoIdleMin * 60000UL)
+    demoStart();
+}
+static void renderDemo(uint32_t now) {
+  uint32_t e = demo.elapsed(now);
+  switch (demo.scene()) {
+    case Demo::WEATHER: {
+      WeatherData w = weather.get();
+      if (!w.valid) {  // no Wi-Fi yet: a winter day as a sample
+        w.valid = true; w.temp = -4; w.feels = -9; w.wind = 12; w.tMin = -7; w.tMax = -2; w.humidity = 86; w.code = 73; w.precipProb = 70;
+        w.updatedMs = 1;
+      }
+      ui.showWeather(w, weather.timeValid(), weather.state());
+      break;
+    }
+    case Demo::TIMER:
+      demoPomo.update(e * 40);
+      ui.showTimer(demoPomo);
+      break;
+    case Demo::BALL: ui.drawEightBall(demoBall.c_str(), e); break;
+    case Demo::DICE: {  // two throws: tumbling for 1.2 s, then the result
+      int roll = e < 4500 ? 0 : 1;
+      uint32_t r = e - roll * 4500;
+      if (roll != demoRoll) { demoRoll = roll; demoValue = 1 + esp_random() % 6; demoFrame = 0; }
+      if (r < 1200) {
+        if (now - demoFrame >= 90) { demoFrame = now; ui.showDice(1 + esp_random() % 6, (r / 90 % 2 ? 6 : -6) * (int)(1200 - r) / 1200); }
+      } else if (demoFrame) { demoFrame = 0; ui.showDice(demoValue); }
+      break;
+    }
+    case Demo::CLAUDE: {  // a pretend session: working on something, then done
+      static ClaudeLink::Session s;
+      bool done = e >= 5500;
+      memset(&s, 0, sizeof s);
+      s.used = true;
+      s.state = done ? ClaudeLink::DONE : ClaudeLink::WORKING;
+      strcpy(s.id, "demo");
+      strcpy(s.project, "Cubitch");
+      strcpy(s.tool, done ? "" : "Edit");
+      strncpy(s.note, done ? (settings.russian ? "Ёлка наряжена!" : "The tree is decorated!") : "Festive.h", sizeof s.note - 1);
+      s.since = s.updated = now - e + (done ? 5500 : 0);
+      ui.showClaude(s, done ? 0 : 1, 0, 0xDE30 + done, now);
+      break;
+    }
+    case Demo::MEME:
+      if (memes.playing()) break;
+      if (!demoMemeTried && e >= 2500) {
+        demoMemeTried = true;
+        static const char *const EV[] = {"timer_peek", "timer_done", "timer_start", "break_start", "wake", "boot"};
+        bool ok = false;
+        for (int i = 0, k = esp_random() % 6; i < 6 && !ok; i++) ok = memes.trigger(EV[(k + i) % 6]);
+        if (ok) { ui.setCaption(""); break; }
+        demoNoMemes = true;  // nothing on the eMMC: the scene is left out from now on
+      }
+      if (demoMemeTried) {  // the meme is over (or there was none)
+        demo.update(now, true);
+        demoScene();
+      }
+      break;
+    case Demo::XMAS: ui.drawXmas(Xmas::FULL_MS + e, xmasLine(1).c_str(), xmasLine(2).c_str(), true); break;
+    default: break;
+  }
 }
 
 // ---------- gestures: shake, roll, toss ----------
@@ -288,6 +491,9 @@ static void pollButton() {
     was = down;
     since = millis();
     if (!down) return;
+    if (introOn) { introEnd(settings.demoAfterIntro); sound.click(); return; }  // skip the song
+    if (demo.active()) { demoStop("button"); sound.click(); return; }
+    touch();
     if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // "I saw it": stop the reminders
     if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
       pomo.togglePause(millis());
@@ -305,6 +511,15 @@ static void pollButton() {
 
 static void render() {
   static uint32_t last = 0;
+  if (introOn || demo.active()) {  // about 30 fps
+    if (millis() - last < 33) return;
+    last = millis();
+    if (introOn) {
+      uint32_t t = millis() - introStart;
+      ui.drawXmas(t, xmasLine(1).c_str(), xmasLine(2).c_str(), t >= Xmas::FINALE_AT);
+    } else renderDemo(millis());
+    return;
+  }
   if (ballActive && !calStep && orient.face() != FACE_DOWN && !memes.playing()) {  // Magic 8 Ball: every frame, about 25 fps
     if (millis() - last < 30) return;
     last = millis();
@@ -400,7 +615,13 @@ static void help(Print &out) {
     "  memes on|off                enable / disable meme playback\r\n"
     "  play <event> [pop]          play an event's meme now, e.g. 'play timer_peek pop'\r\n"
     "  say <event> [file]          play a voice phrase now, e.g. 'say timer_done'\r\n"
-    "  phrases [on|off]            recorded phrases instead of melodies (files in /emmc/sounds/<event>/)\r\n");
+    "  phrases [on|off]            recorded phrases instead of melodies (files in /emmc/sounds/<event>/)\r\n"
+    "  xmas [stop]                 New Year intro: play now / stop (status without 'play': just 'xmas ?')\r\n"
+    "  xmas left <n>               play the intro on the next n power-ons (3 for a fresh present)\r\n"
+    "  xmas text <line1>|<line2>   greeting under the tree; 'xmas text' alone = default\r\n"
+    "  demo [off]                  demo mode: start / stop (the button, a flip or a shake stop it too)\r\n"
+    "  demo idle <min>             start the demo after this many idle minutes, 0 = never\r\n"
+    "  demo intro on|off           start the demo after the New Year intro\r\n");
 }
 
 static void handleLine(String line, Print &out) {
@@ -412,8 +633,37 @@ static void handleLine(String line, Print &out) {
   arg.trim();
   int a = 0, b = 0, c = 0;
   float x = 0, y = 0;
+  if (cmd != "help" && cmd != "?" && cmd != "status" && cmd != "xmas" && cmd != "demo" && cmd != "memes") {
+    demoStop("command");  // doing anything else with the cube ends the demo
+    touch();
+  }
   if (cmd == "help" || cmd == "?") help(out);
   else if (cmd == "status") printStatus(out);
+  else if (cmd == "xmas") {
+    if (arg.isEmpty() || arg == "play") introBegin(true);
+    else if (arg == "stop") { if (introOn) introEnd(false); }
+    else if (arg.startsWith("left") && sscanf(arg.c_str() + 4, "%d", &a) == 1 && a >= 0 && a <= 20) { settings.xmasLeft = a; settings.save(); }
+    else if (arg == "text" || arg.startsWith("text ")) {
+      String v = arg.substring(4);
+      v.trim();
+      int bar = v.indexOf('|');
+      settings.xmasLine1 = bar < 0 ? v : v.substring(0, bar);
+      settings.xmasLine2 = bar < 0 ? "" : v.substring(bar + 1);
+      settings.xmasLine1.trim();
+      settings.xmasLine2.trim();
+      settings.save();
+    } else if (arg != "?") { out.print("xmas | xmas stop | xmas left <n> | xmas text <line1>|<line2>\r\n"); return; }
+    out.printf("New Year intro: %s, plays on %u more power-on(s) | greeting: %s / %s\r\n", introOn ? "playing" : "off", settings.xmasLeft,
+               xmasLine(1).c_str(), xmasLine(2).c_str());
+  } else if (cmd == "demo") {
+    if (arg.isEmpty() || arg == "on" || arg == "start") demoStart();
+    else if (arg == "off" || arg == "stop") demoStop("command");
+    else if (arg.startsWith("idle") && sscanf(arg.c_str() + 4, "%d", &a) == 1 && a >= 0 && a <= 1440) { settings.demoIdleMin = a; settings.save(); touch(); }
+    else if (arg == "intro on" || arg == "intro off") { settings.demoAfterIntro = arg == "intro on"; settings.save(); }
+    else if (arg != "?") { out.print("demo | demo off | demo idle <min> | demo intro on|off\r\n"); return; }
+    out.printf("demo: %s%s | after the intro: %s | by itself after %u idle min (0 = never)\r\n", demo.active() ? "on, " : "off",
+               demo.active() ? Demo::name(demo.scene()) : "", settings.demoAfterIntro ? "yes" : "no", settings.demoIdleMin);
+  }
   else if (cmd == "wifi") {
     int s2 = arg.indexOf(' ');
     settings.ssid = s2 < 0 ? arg : arg.substring(0, s2);
@@ -578,6 +828,8 @@ static void voiceStop() {
 }
 static void voiceCommand(int id) {
   Serial.printf("voice: %s\r\n", Voice::commandName(id));
+  demoStop("voice");
+  touch();
   auto startTimer = [](int minutes) {
     memes.stop();
     pomo.start(minutes, millis());
@@ -631,7 +883,8 @@ static void pollVoice() {
 
 // ---------- Claude Code ----------
 static void claudeSignal(ClaudeLink::Signal sig) {
-  if (sig == ClaudeLink::SIG_NONE || sig == ClaudeLink::SIG_CHANGED) return;
+  if (sig == ClaudeLink::SIG_NONE || sig == ClaudeLink::SIG_CHANGED || introOn) return;  // the session is still recorded
+  if (sig != ClaudeLink::SIG_REMIND) demoStop("claude");
   if (orient.face() != FACE_DOWN) ui.wake();
   static const Sound::Note needYou[] = {{988, 110}, {0, 50}, {988, 110}, {0, 50}, {1319, 260}};
   static const Sound::Note nudge[] = {{988, 90}, {1319, 160}};
@@ -662,6 +915,11 @@ static void printClaude(Print &out) {
 }
 
 // ---------- web hooks ----------
+static String jsonEsc(const char *t) {
+  String r;
+  for (; *t; t++) { if (*t == '"' || *t == '\\') r += '\\'; if ((uint8_t)*t >= 0x20) r += *t; }
+  return r;
+}
 static String webStatus() {
   WeatherData w = weather.get();
   double total = 0, free = 0;
@@ -702,7 +960,11 @@ static String webStatus() {
            esc(cs.tool) + "\",\"note\":\"" + esc(cs.note) + "\",\"secs\":" + String((millis() - cs.since) / 1000) + "}";
     first = false;
   }
-  out += "]},\"faces\":[";
+  out += "]},\"xmas\":{\"on\":" + String(introOn ? "true" : "false") + ",\"left\":" + String(settings.xmasLeft) + ",\"l1\":\"" +
+         jsonEsc(settings.xmasLine1.c_str()) + "\",\"l2\":\"" + jsonEsc(settings.xmasLine2.c_str()) + "\"},\"demo\":{\"on\":" +
+         (demo.active() ? "true" : "false") + ",\"scene\":\"" + Demo::name(demo.scene()) + "\",\"intro\":" +
+         (settings.demoAfterIntro ? "true" : "false") + ",\"idle\":" + String(settings.demoIdleMin);
+  out += "},\"faces\":[";
   for (int f = 0; f < FACE_COUNT; f++) {
     snprintf(b, sizeof b, "%s{\"name\":\"%s\",\"min\":%u,\"rot\":%u}", f ? "," : "", faceName(f), settings.faceMinutes[f], settings.faceRotation[f]);
     out += b;
@@ -777,8 +1039,12 @@ void setup() {
   else Serial.printf("eMMC: mount FAILED (%s) - memes are off\r\n", memes.error());
   if (settings.ssid.isEmpty()) Serial.print("Wi-Fi not configured: join the access point Cubitch-Setup and open http://192.168.4.1/ (or: wifi <ssid> <password>)\r\n");
   if (!haveImu) orient.force(FACE_UP);
-  if (!say("boot")) sound.faceChanged();
-  if (!meme("boot")) delay(800);
+  touch();
+  if (settings.xmasLeft) introBegin(false);  // a present: the New Year intro on the first power-ons
+  else {
+    if (!say("boot")) sound.faceChanged();
+    if (!meme("boot")) delay(800);
+  }
 }
 
 void loop() {
@@ -809,6 +1075,8 @@ void loop() {
     ballMeme = nullptr;
   }
   pollWeatherMeme();
+  pollIntro();
+  pollDemo();
   pollVoice();
   { static uint32_t t = 0; if (millis() - t > 250) { t = millis(); claudeSignal(claude.tick(millis())); } }
   web.loop();

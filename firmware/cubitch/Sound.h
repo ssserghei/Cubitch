@@ -17,7 +17,10 @@
 
 class Sound {
  public:
-  struct Note { uint16_t hz; uint16_t ms; };  // hz = 0 -> pause
+  // hz = 0 -> pause. hz2: a second voice (bass) under the first. timbre: TIMBRE_* bits, 0 = the plain beep.
+  struct Note { uint16_t hz; uint16_t ms; uint16_t hz2 = 0; uint8_t timbre = 0; };
+  static constexpr uint8_t TIMBRE_BELL = 1;    // music box: overtones, decaying; the second voice decays slower
+  static constexpr uint8_t TIMBRE_JINGLE = 2;  // plus a sleigh-bell tick at the start of the note
 
   bool begin(uint8_t volumePct) {
     setVolume(volumePct);
@@ -44,7 +47,14 @@ class Sound {
     Item it{hz, ms, {0}};
     xQueueSend(queue, &it, 0);
   }
-  void play(const Note *seq, size_t count) { for (size_t i = 0; i < count; i++) note(seq[i].hz, seq[i].ms); }
+  void play(const Note *seq, size_t count) { for (size_t i = 0; i < count; i++) play(seq[i]); }
+  void play(const Note &n) {
+    if (!ok) return;
+    Item it{n.hz, n.ms, {0}, n.hz2, n.timbre};
+    xQueueSend(queue, &it, 0);
+  }
+  // Free places in the queue: a long tune is fed a few notes at a time from the main loop.
+  int room() const { return ok ? (int)uxQueueSpacesAvailable(queue) : 0; }
   // Stops the melody and the phrase that is playing, drops everything queued.
   void stop() {
     if (!ok) return;
@@ -105,7 +115,7 @@ class Sound {
  private:
   I2SClass i2s;
   // A queue item is a note (path empty) or a phrase file.
-  struct Item { uint16_t hz; uint16_t ms; char path[116]; };
+  struct Item { uint16_t hz; uint16_t ms; char path[116]; uint16_t hz2; uint8_t timbre; };
   QueueHandle_t queue = nullptr;
   bool ok = false, rx16 = false;
   volatile bool cancel = false, talking = false;
@@ -225,13 +235,37 @@ class Sound {
       uint32_t total = (uint32_t)n.ms * Cfg::AUDIO_RATE / 1000, done = 0;
       const uint32_t fade = Cfg::AUDIO_RATE / 250;  // 4 ms in / out, no clicks
       float amp = 0.5f * volume / 100.0f * 2147483647.0f;
-      float w = 2 * PI * n.hz / Cfg::AUDIO_RATE;
+      float w = 2 * PI * n.hz / Cfg::AUDIO_RATE, w2 = 2 * PI * n.hz2 / Cfg::AUDIO_RATE;
+      // Timbre: running envelopes (multiplied every sample) and the noise state of the sleigh-bell tick.
+      const bool bell = n.timbre & TIMBRE_BELL, jingle = n.timbre & TIMBRE_JINGLE;
+      const float decay = bell ? expf(-1.0f / (0.30f * Cfg::AUDIO_RATE)) : 1.0f, decay2 = expf(-1.0f / (0.55f * Cfg::AUDIO_RATE)),
+                  decayJ = expf(-1.0f / (0.035f * Cfg::AUDIO_RATE));
+      float e1 = 1, e2 = 1, eJ = 1, prevNoise = 0;
+      uint32_t rnd = esp_random();
       while (done < total) {
         uint32_t cnt = total - done > 256 ? 256 : total - done;
         for (uint32_t i = 0; i < cnt; i++) {
           uint32_t k = done + i;
           float env = k < fade ? (float)k / fade : (total - k) < fade ? (float)(total - k) / fade : 1.0f;
-          int32_t s = n.hz ? (int32_t)(amp * env * sinf(w * k)) : 0;
+          float v;
+          if (!bell && !n.hz2) v = n.hz ? sinf(w * k) : 0;
+          else {
+            float a = w * k, b = w2 * k;
+            float mel = n.hz ? (sinf(a) + 0.35f * sinf(2 * a) + 0.12f * sinf(3 * a)) * e1 : 0;
+            float bass = n.hz2 ? (sinf(b) + 0.25f * sinf(2 * b)) * e2 : 0;
+            float tick = 0;
+            if (jingle && eJ > 0.01f) {  // high-passed noise burst
+              rnd = rnd * 1664525u + 1013904223u;
+              float x = (int32_t)rnd / 2147483648.0f;
+              tick = (x - prevNoise) * eJ;
+              prevNoise = x;
+              eJ *= decayJ;
+            }
+            v = 0.42f * mel + 0.30f * bass + 0.16f * tick;
+            e1 *= decay;
+            e2 *= decay2;
+          }
+          int32_t s = (int32_t)(amp * env * v);
           buf[2 * i] = buf[2 * i + 1] = s;
         }
         i2s.write((uint8_t *)buf, cnt * 8);
