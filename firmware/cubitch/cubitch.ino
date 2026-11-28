@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <StreamString.h>
+#include <esp_core_dump.h>
 #include "Config.h"
 #include "Settings.h"
 #include "Imu.h"
@@ -36,6 +37,8 @@ static Demo demo;
 static uint32_t lastAlarm = 0, nextPeek = 0, holdUntil = 0;
 static const char *ballMeme = nullptr;  // meme of the last 8 Ball answer, played a moment later
 static uint32_t ballMemeAt = 0, shakeFreeze = 0, ballStart = 0;
+static uint32_t deviceShown = 0;  // millis() when the device status screen was opened, 0 = closed
+static Ui::DeviceInfo deviceInfo;
 static String ballText;       // answer being animated
 static bool ballActive = false;
 static uint32_t lastTouch = 0;  // last time someone flipped, shook or pressed: the idle demo waits for this
@@ -116,6 +119,7 @@ static void onFace(uint8_t f) {
   holdUntil = 0;
   ballMeme = nullptr;
   ballActive = false;
+  deviceShown = 0;
   if (f == FACE_DOWN) { pomo.stop(); say("sleep"); return; }
   if (settings.faceMinutes[f]) {
     pomo.start(settings.faceMinutes[f], millis());
@@ -343,7 +347,7 @@ static void pollDemo() {
     return;
   }
   // By itself after a while of nobody touching the cube, when it would only show the weather.
-  if (settings.demoIdleMin && !introOn && !calStep && !ballActive && !holdUntil && !memes.playing() && pomo.state() == Pomodoro::IDLE &&
+  if (settings.demoIdleMin && !introOn && !deviceShown && !calStep && !ballActive && !holdUntil && !memes.playing() && pomo.state() == Pomodoro::IDLE &&
       orient.face() == FACE_UP && !claude.top(now) && now - lastTouch > settings.demoIdleMin * 60000UL)
     demoStart();
 }
@@ -483,29 +487,79 @@ static void pollImu() {
   if (orient.update(gSmooth, settings.axisMap, millis())) onFace(orient.face());
 }
 
+// ---------- device status screen ----------
+static const char *resetReasonText();
+static void showDeviceStatus() {
+  Ui::DeviceInfo &di = deviceInfo;
+  memset(&di, 0, sizeof di);
+  snprintf(di.title, sizeof di.title, "CUBITCH %s", CUBITCH_VERSION);
+  bool online = weather.online();
+  strlcpy(di.ip, online ? WiFi.localIP().toString().c_str() : (WiFi.getMode() & WIFI_AP) ? "192.168.4.1" : "no network", sizeof di.ip);
+  int rssi = online ? WiFi.RSSI() : -100;
+  di.wifiPct = constrain((rssi + 90) * 2, 0, 100);  // -90 dBm = 0, -40 dBm = 100
+  uint32_t ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ramTotal = heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+  di.ramPct = ramTotal ? ram * 100 / ramTotal : 0;
+  double total = 0, free = 0;
+  bool emmc = memes.space(total, free);
+  di.emmcPct = emmc && total > 0 ? (uint8_t)(free * 100 / total) : 0;
+  uint32_t up = millis() / 1000;
+  if (online) snprintf(di.lines[0], 36, "%.17s %d dBm", settings.ssid.c_str(), rssi);
+  else snprintf(di.lines[0], 36, (WiFi.getMode() & WIFI_AP) ? "setup AP: Cubitch-Setup" : "Wi-Fi: not connected");
+  if (up < 3600) snprintf(di.lines[1], 36, "up %lum %02lus, %s", (unsigned long)(up / 60), (unsigned long)(up % 60), resetReasonText());
+  else snprintf(di.lines[1], 36, "up %luh %02lum, %s", (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), resetReasonText());
+  snprintf(di.lines[2], 36, "RAM %luK  PSRAM %.1fM free", (unsigned long)(ram / 1024), ESP.getFreePsram() / 1048576.0);
+  if (emmc) snprintf(di.lines[3], 36, "eMMC %.1f of %.1f GB free", free, total);
+  else snprintf(di.lines[3], 36, "eMMC: not mounted");
+  snprintf(di.lines[4], 36, "chip %.0f C, %s", temperatureRead(), imu.present() ? "IMU ok" : "no IMU");
+  snprintf(di.lines[5], 36, "voice %s", voice.on() ? "on" : "off");
+  memes.stop();
+  ui.wake();
+  ui.invalidate();
+  deviceShown = millis() | 1;
+  static const Sound::Note blip[] = {{1200, 40}, {0, 30}, {1600, 40}, {0, 30}, {2000, 60}};
+  sound.play(blip, 5);
+}
+
+// ---------- button (IO38) ----------
+//   short press : close the device screen / "I saw it" for a waiting Claude session / pause or resume the timer /
+//                 clear a finished timer / refresh the weather - whichever applies first
+//   long press  : device status screen (hold for 0.7 s)
+static void buttonShort() {
+  if (introOn) { introEnd(settings.demoAfterIntro); sound.click(); return; }  // skip the song
+  if (demo.active()) { demoStop("button"); sound.click(); return; }
+  touch();
+  if (deviceShown) { deviceShown = 0; ui.invalidate(); sound.click(); return; }
+  if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // stop the reminders
+  if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
+    pomo.togglePause(millis());
+    if (pomo.state() == Pomodoro::PAUSED) { if (!say("timer_pause")) sound.timerPause(); meme("timer_pause", true); }
+    else { if (!say("timer_resume")) sound.click(); memes.stop(); ui.invalidate(); schedulePeek(false); }
+  } else if (pomo.state() == Pomodoro::DONE) {
+    pomo.stop();
+    sound.stop();
+  } else {
+    weather.refreshNow();
+    sound.click();
+  }
+}
 static void pollButton() {
-  static bool was = false;
+  static bool was = false, longDone = false;
   static uint32_t since = 0;
   bool down = digitalRead(Pin::BUTTON) == LOW;
-  if (down != was && millis() - since > 40) {
+  uint32_t now = millis();
+  if (down != was && now - since > 40) {
     was = down;
-    since = millis();
-    if (!down) return;
-    if (introOn) { introEnd(settings.demoAfterIntro); sound.click(); return; }  // skip the song
-    if (demo.active()) { demoStop("button"); sound.click(); return; }
+    uint32_t held = now - since;
+    since = now;
+    if (down) longDone = false;
+    else if (!longDone && held < 700) buttonShort();
+  }
+  if (down && was && !longDone && now - since >= 700) {
+    longDone = true;
+    if (introOn) return;  // the intro only knows a short press (skip)
+    demoStop("button");
     touch();
-    if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // "I saw it": stop the reminders
-    if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
-      pomo.togglePause(millis());
-      if (pomo.state() == Pomodoro::PAUSED) { if (!say("timer_pause")) sound.timerPause(); meme("timer_pause", true); }
-      else { if (!say("timer_resume")) sound.click(); memes.stop(); ui.invalidate(); schedulePeek(false); }
-    } else if (pomo.state() == Pomodoro::DONE) {
-      pomo.stop();
-      sound.stop();
-    } else {
-      weather.refreshNow();
-      sound.click();
-    }
+    showDeviceStatus();
   }
 }
 
@@ -529,6 +583,10 @@ static void render() {
   if (millis() - last < 100) return;
   last = millis();
   if (calStep) return;  // the calibration wizard owns the screen
+  if (deviceShown) {  // device status: stays for 15 s or until a short press
+    if (millis() - deviceShown > 15000) { deviceShown = 0; ui.invalidate(); }
+    else { ui.showDevice(deviceInfo, millis() - deviceShown); return; }
+  }
   if (orient.face() == FACE_DOWN) { ui.showSleep(); return; }
   if (memes.playing()) return;  // the meme player owns the screen (see loop)
   if (holdUntil) {                // test pattern stays up
@@ -543,7 +601,7 @@ static void render() {
   bool urgent = cs && (cs->state == ClaudeLink::WAITING || cs->state == ClaudeLink::ERROR ||
                        (cs->state == ClaudeLink::DONE && millis() - cs->since < ClaudeLink::DONE_FRESH_MS));
   if (cs && (urgent || (!timerOn && pomo.state() != Pomodoro::DONE))) {
-    ui.showClaude(*cs, claude.count(ClaudeLink::WORKING), claude.count(ClaudeLink::WAITING), claude.version, millis());
+    ui.showClaude(claude, *cs, millis());
     return;
   }
   switch (pomo.state()) {
@@ -555,10 +613,80 @@ static void render() {
 }
 
 // ---------- console ----------
+// ---------- boot log ----------
+// Every start is written to /emmc/boot.log: why it restarted, how long the previous run lasted, how low the
+// internal heap got and what the cube was doing. If the previous run crashed, the core dump kept in flash is
+// summarised (task, program counter, backtrace) and then erased. "bootlog" on the console prints the file.
+#define BOOT_LOG EMMC_MOUNT "/boot.log"
+RTC_NOINIT_ATTR static struct { uint32_t magic, uptime, minHeap; char doing[20]; } lastRun;  // survives a reset, not a power cut
+static const uint32_t LAST_RUN_MAGIC = 0xC0B17C4A;
+static const char *resetReasonText();
+
+static void bootLogWrite(const String &line) {
+  struct stat st;
+  if (stat(BOOT_LOG, &st) == 0 && st.st_size > 64 * 1024) unlink(BOOT_LOG);  // start over rather than grow for ever
+  int fd = ::open(BOOT_LOG, O_WRONLY | O_CREAT | O_APPEND, 0666);
+  if (fd < 0) return;
+  write(fd, line.c_str(), line.length());
+  write(fd, "\n", 1);
+  close(fd);
+}
+static void bootLogStart() {
+  char b[200];
+  String line = String("boot ") + CUBITCH_VERSION + " (" + __DATE__ + " " + __TIME__ + "), reset: " + resetReasonText();
+  if (lastRun.magic == LAST_RUN_MAGIC && esp_reset_reason() != ESP_RST_POWERON) {
+    lastRun.doing[sizeof lastRun.doing - 1] = 0;
+    snprintf(b, sizeof b, "; previous run %lu s, lowest internal heap %lu B, was: %s", (unsigned long)lastRun.uptime,
+             (unsigned long)lastRun.minHeap, lastRun.doing);
+    line += b;
+  }
+  if (esp_core_dump_image_check() == ESP_OK) {
+    esp_core_dump_summary_t *sum = (esp_core_dump_summary_t *)malloc(sizeof(esp_core_dump_summary_t));
+    if (sum && esp_core_dump_get_summary(sum) == ESP_OK) {
+      snprintf(b, sizeof b, "\n  CRASH in task '%s', pc 0x%08lx, cause %lu, backtrace:", sum->exc_task, (unsigned long)sum->exc_pc,
+               (unsigned long)sum->ex_info.exc_cause);
+      line += b;
+      for (uint32_t i = 0; i < sum->exc_bt_info.depth && i < 16; i++) { snprintf(b, sizeof b, " 0x%08lx", (unsigned long)sum->exc_bt_info.bt[i]); line += b; }
+    } else line += "\n  CRASH: a core dump was stored but could not be read";
+    free(sum);
+    esp_core_dump_image_erase();
+  }
+  Serial.println(line);
+  bootLogWrite(line);
+  lastRun.magic = LAST_RUN_MAGIC;
+  lastRun.uptime = 0;
+  lastRun.minHeap = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  strcpy(lastRun.doing, "starting");
+}
+static void bootLogPrint(Print &out) {
+  int fd = ::open(BOOT_LOG, O_RDONLY);
+  if (fd < 0) { out.print("no boot log (eMMC not mounted?)\r\n"); return; }
+  off_t size = lseek(fd, 0, SEEK_END);
+  lseek(fd, size > 3000 ? size - 3000 : 0, SEEK_SET);  // the last few starts
+  char buf[256];
+  int n;
+  while ((n = read(fd, buf, sizeof buf)) > 0)
+    for (int i = 0; i < n; i++) { if (buf[i] == '\n') out.print('\r'); out.print(buf[i]); }
+  close(fd);
+}
+
+// Why the cube last restarted: tells a crash or a watchdog from a power cycle.
+static const char *resetReasonText() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software restart";
+    case ESP_RST_PANIC: return "CRASH (panic)";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_BROWNOUT: return "BROWNOUT (supply dipped)";
+    case ESP_RST_USB: return "USB";
+    default: return "other";
+  }
+}
+
 static void printStatus(Print &out) {
   WeatherData w = weather.get();
-  out.printf("Cubitch %s built %s %s | heap %u (internal %u) | PSRAM %u of %u free | uptime %lu s\r\n", CUBITCH_VERSION, __DATE__, __TIME__, ESP.getFreeHeap(),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram(), ESP.getPsramSize(), millis() / 1000);
+  out.printf("Cubitch %s built %s %s | heap %u (internal %u) | PSRAM %u of %u free | uptime %lu s | last reset: %s\r\n", CUBITCH_VERSION, __DATE__, __TIME__, ESP.getFreeHeap(),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram(), ESP.getPsramSize(), millis() / 1000, resetReasonText());
   out.printf("IMU: %s", imu.name());
   if (imu.present()) out.printf(" @0x%02X", imu.address());
   out.printf(" | face %s | axis map %d %d %d\r\n", faceName(orient.face()), settings.axisMap[0], settings.axisMap[1], settings.axisMap[2]);
@@ -596,6 +724,8 @@ static void help(Print &out) {
     "  rot <face> <0..3>           screen rotation for a face\r\n"
     "  axis <a> <b> <c>            accelerometer mounting, e.g. 'axis 1 2 3' or 'axis -2 1 3'\r\n"
     "  imu                         I2C scan + raw acceleration\r\n"
+    "  device                      device status screen (also: hold the button)\r\n"
+    "  bootlog                     the last starts: reset reason, previous run, crash backtrace if any\r\n"
     "  claude [clear|token <t>]    Claude Code sessions seen through the hooks / forget them / set the token\r\n"
     "  claude ignore a,b           projects (folder names) that are never shown; empty list = show all\r\n"
     "  claude alias a=Name,b=Other show a project under another name\r\n"
@@ -686,6 +816,11 @@ static void handleLine(String line, Print &out) {
   } else if (cmd == "axis" && sscanf(arg.c_str(), "%d %d %d", &a, &b, &c) == 3 && abs(a) >= 1 && abs(a) <= 3 && abs(b) >= 1 && abs(b) <= 3 && abs(c) >= 1 && abs(c) <= 3) {
     settings.axisMap[0] = a; settings.axisMap[1] = b; settings.axisMap[2] = c; settings.save();
     out.printf("axis map %d %d %d\r\n", a, b, c);
+  } else if (cmd == "device") {
+    showDeviceStatus();
+    out.print("device status on the screen for 15 s (same as a long press of the button)\r\n");
+  } else if (cmd == "bootlog") {
+    bootLogPrint(out);
   } else if (cmd == "claude") {
     if (arg == "clear") claude.clear();
     else if (arg.startsWith("token ") && arg.length() > 9) { settings.claudeToken = arg.substring(6); settings.claudeToken.trim(); settings.save(); }
@@ -898,9 +1033,9 @@ static void claudeSignal(ClaudeLink::Signal sig) {
     default: break;
   }
 }
-static int webClaude(const String &body, const String &token) {
+static int webClaude(const String &body, const String &token, const String &project) {
   if (token != settings.claudeToken) return 401;
-  claudeSignal(claude.handle(body, millis()));
+  claudeSignal(claude.handle(body, millis(), project));
   return 200;
 }
 static void printClaude(Print &out) {
@@ -1013,6 +1148,7 @@ void setup() {
   ui.showMessage("CUBITCH", "v" CUBITCH_VERSION, Ui::CYAN);
 
   bool haveEmmc = memes.begin();  // formats a blank eMMC on the first boot (takes a while)
+  bootLogStart();
   web.status = webStatus;
   web.command = webCommand;
   web.wifi = webWifi;
@@ -1074,11 +1210,34 @@ void loop() {
     meme(ballMeme, true);
     ballMeme = nullptr;
   }
+  {  // remember what was going on, for the boot log of the next start
+    static uint32_t t = 0;
+    static bool stamped = false;
+    if (millis() - t > 2000) {
+      t = millis();
+      lastRun.uptime = millis() / 1000;
+      lastRun.minHeap = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+      const char *doing = memes.playing() ? "meme" : ballActive ? "8 ball" : calStep ? "calibration" : voice.isListening() ? "voice command" :
+                          claude.top(millis()) ? "claude screen" : pomo.state() == Pomodoro::RUNNING ? "timer" : "idle";
+      strlcpy(lastRun.doing, doing, sizeof lastRun.doing);
+      if (!stamped && weather.timeValid() && weather.get().valid) {  // clock and time zone are known after the first weather reply
+        stamped = true;
+        time_t now = time(nullptr) - millis() / 1000;
+        struct tm tmv;
+        localtime_r(&now, &tmv);
+        char b[48];
+        strftime(b, sizeof b, "  started at %Y-%m-%d %H:%M:%S", &tmv);
+        bootLogWrite(b);
+      }
+    }
+  }
   pollWeatherMeme();
   pollIntro();
   pollDemo();
   pollVoice();
   { static uint32_t t = 0; if (millis() - t > 250) { t = millis(); claudeSignal(claude.tick(millis())); } }
+  // Blue LED: blinks while a Claude Code session waits for the user (also with the display face down)
+  digitalWrite(Pin::LED_B, claude.count(ClaudeLink::WAITING) && (millis() / 350) % 2);
   web.loop();
   render();
   delay(5);

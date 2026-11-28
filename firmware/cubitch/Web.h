@@ -204,7 +204,7 @@ class Web {
   String (*ballGet)() = nullptr;                                // Magic 8 Ball answers of the current language
   bool (*ballSet)(const String &text) = nullptr;
   // Claude Code hook event. Returns an HTTP status: 200, or 401 when the token is wrong.
-  int (*claude)(const String &body, const String &token) = nullptr;
+  int (*claude)(const String &body, const String &token, const String &project) = nullptr;
   const uint16_t *(*frame)() = nullptr;                         // UI frame buffer for /screen.bmp
   void (*soundStop)() = nullptr;                                 // stops a phrase before its file is replaced or deleted
 
@@ -257,7 +257,8 @@ class Web {
       [this] { memeUpload(); });
     server.on("/api/claude", HTTP_POST, [this] {
       String token = server.hasHeader("X-Cubitch-Token") ? server.header("X-Cubitch-Token") : server.arg("token");
-      int rc = claude ? claude(server.arg("plain"), token) : 404;
+      String project = server.hasHeader("X-Cubitch-Project") ? server.header("X-Cubitch-Project") : server.arg("project");
+      int rc = claude ? claude(server.arg("plain"), token, project) : 404;
       server.send(rc, "text/plain", rc == 200 ? "ok\n" : rc == 401 ? "wrong token\n" : "not available\n");
     });
     server.on("/api/8ball", HTTP_GET, [this] { server.send(200, "text/plain; charset=utf-8", ballGet ? ballGet() : ""); });
@@ -269,8 +270,8 @@ class Web {
       server.sendHeader("Location", String("http://") + server.client().localIP().toString() + "/");
       server.send(302, "text/plain", "");
     });
-    static const char *wanted[] = {"X-Cubitch-Token"};
-    server.collectHeaders(wanted, 1);
+    static const char *wanted[] = {"X-Cubitch-Token", "X-Cubitch-Project"};
+    server.collectHeaders(wanted, 2);
     server.begin();
   }
 
