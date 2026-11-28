@@ -91,6 +91,27 @@ python tools/cubitch_tool.py --board 192.168.1.21 add media_src/officer.mp4 --ev
 `delete <event> <file>` manage what is on the cube. ffmpeg is needed: in PATH or `pip install imageio-ffmpeg`.
 Events, file format and the rest of the design: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+**Voice phrases.** The cube can speak recorded phrases instead of its beeps: one folder per event on the eMMC
+(`/emmc/sounds/<event>/*.wav`), a random file of the folder plays; an event without phrases keeps its melody.
+Record only voices whose owner agreed to it. Put the recordings into `voice_src/` (gitignored), then either
+upload single clips in the **Voice phrases** block of the web page (any mp3 / m4a / ogg / wav; the browser cuts,
+trims the silence, levels and converts to 16 kHz mono WAV) or use the tool:
+
+```bash
+python tools/cubitch_tool.py split voice_src/recording.m4a     # cut at pauses -> out/phrases/recording/*.wav + phrases.csv
+# listen, write the event into the first column of phrases.csv, delete the rows you do not need, then:
+python tools/cubitch_tool.py --board 192.168.1.21 phrases out/phrases/recording/phrases.csv
+python tools/cubitch_tool.py --board 192.168.1.21 phrase voice_src/hi.mp3 --event boot --start 0:03.2 --dur 1.8
+```
+
+Events: `boot`, `wake` (flipped up from display-down), `sleep` (put display-down), `timer_start`, `break_start`
+(timer of 10 min or less), `timer_pause`, `timer_resume`, `timer_stop` (voice command), `timer_peek` (with the
+watcher meme), `timer_done`, `timer_remind` (the repeats every 10 s for a minute after `timer_done`),
+`8ball_yes` / `8ball_maybe` / `8ball_no` (after the chime), `dice_1` … `dice_6` or `dice` for any number,
+`claude_waiting`, `claude_remind`, `claude_done`, `claude_error`, `voice_wake`, `weather_clear` … `weather_storm`.
+`sounds` / `say <event> [file]` / `unsay <event> <file>` manage them; `phrases off` on the console brings the
+melodies back. Clips are 32 KB per second, so length is not a concern.
+
 **Magic 8 Ball.** Shake the cube: a triangle floats up with one of the 20 classic answers, in Russian or
 English. Language and the list itself are edited in the Magic 8 Ball block of the web page (one answer per line,
 first character `+` yes, `?` maybe, `-` no; stored on the eMMC). Memes per kind: `8ball_yes`, `8ball_maybe`, `8ball_no`.
@@ -120,8 +141,9 @@ The hardware lives outside this repository: KiCad 10 project of the main board i
 | `firmware/cubitch/` | **The main firmware**: Pomodoro by flipping, weather, sound, memes from eMMC, web upload |
 | `tools/claude-hooks/` | Claude Code hook scripts (PowerShell, sh) and example settings: session status on the cube |
 | `tools/gen_font.py` | Generates the Latin + Cyrillic screen fonts (`firmware/cubitch/FontU.h`) |
-| `tools/cubitch_tool.py` | Converts video / GIF to `.cba` and uploads memes to the cube over Wi-Fi |
+| `tools/cubitch_tool.py` | Converts video / GIF to `.cba` and audio to phrase WAVs, uploads them to the cube over Wi-Fi |
 | `media_src/` | Source videos and GIFs for memes (gitignored) |
+| `voice_src/` | Source recordings for voice phrases (gitignored) |
 | `firmware/hello_s3/` | Minimal sanity check: prints chip, flash and PSRAM size every second |
 | `firmware/flashtest/` | SPI flash erase/write/verify/speed (upper 4 MB) + non-destructive eMMC test with backup/restore |
 | `firmware/emmc_test/` | eMMC bring-up: init + R/W check + speed in every bus width / clock (non-destructive) |

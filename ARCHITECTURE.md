@@ -113,6 +113,21 @@ to help you Focus"; `timer_start` – Shia LaBeouf "Just do it"; `timer_done` �
 `timer_pause` – Confused Travolta; `break_start` – "This is fine"; `weather_rain` – Sad Pablo Escobar;
 `weather_snow` – "Winter is coming"; `boot` – "Hello there".
 
+## Voice phrases
+
+Recorded clips, same idea as the memes: `/emmc/sounds/<event>/<any name>.wav`, a random file per event.
+`Sound::phrase(event)` picks a file and queues its path in the same queue as the melody notes, so phrases and
+notes play in order from the sound task; it returns false when the folder is empty, and every call site is
+`if (!say("event")) sound.melody();`, so an event without phrases keeps its melody. `Sound::stop()` drops the
+queue and cancels the clip that is playing.
+
+Format: RIFF WAV, PCM 16-bit, mono or stereo (mixed down), 8–48 kHz, linearly resampled to the 16 kHz the I2S
+port runs at (it is shared with the microphone, so the rate is fixed). Volume scales the clip as recorded;
+the converters peak-normalise to −1 dBFS. The web page converts in the browser (Web Audio: decode, cut,
+resample to 16 kHz mono, trim silence, normalise, 10 ms fades); `tools/cubitch_tool.py split|phrase|phrases`
+does the same with ffmpeg and can cut a long recording at pauses. Upload: `POST /upload?kind=sound&event=…`,
+list `GET /api/sounds`, delete `/delete?kind=sound&…`; console `say <event> [file]`, `phrases on|off` (NVS).
+
 ## Build
 
 ```bash
@@ -208,7 +223,7 @@ The access point closes once the cube is on the home network. There is no authen
 ## Console
 
 `help` lists everything: `status`, `wifi`, `loc`, `weather`, `face`, `min`, `rot`, `axis`, `imu`, `pause`,
-`stop`, `vol`, `bl`, `beep`, `alarm`, `mic`, `memes`, `play`.
+`stop`, `vol`, `bl`, `beep`, `alarm`, `mic`, `memes`, `play`, `say`, `phrases`.
 
 ## Roadmap
 
@@ -222,7 +237,7 @@ The access point closes once the cube is on the home network. There is no authen
    `Sound` gives up the I2S RX channel to ESP_SR.
 4. **Cloud assistant (optional)**: push-to-talk through the button, audio to a speech API, reply spoken through
    the speaker. Separate module, API key in `Secrets.h`; needed for Russian or free-form questions.
-5. Sound clips for memes (WAV next to the `.cba`), statistics of finished timers on the eMMC, OTA updates.
+5. ~~Sound clips~~ (done: voice phrases per event, see above), statistics of finished timers on the eMMC, OTA updates.
 
 ## Not verified yet
 

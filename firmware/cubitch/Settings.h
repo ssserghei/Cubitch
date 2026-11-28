@@ -23,6 +23,7 @@ struct Settings {
   String claudeToken;        // shared secret for POST /api/claude (made up on the first boot)
   bool russian = true;       // language of the Magic 8 Ball answers
   bool voice = true;         // offline voice commands (needs PSRAM, the model partition and the microphone)
+  bool phrases = true;       // recorded phrases from /emmc/sounds instead of melodies, where an event has them
   // Timer length per face in minutes; 0 = no timer on that face.
   uint16_t faceMinutes[FACE_COUNT] = {0, 0, 25, 5, 15, 45};
   // Screen rotation (0..3) that makes the text upright on each face.
@@ -49,6 +50,7 @@ struct Settings {
     brightness = p.getUChar("bl", brightness);
     blActiveLow = p.getBool("blpol", blActiveLow);
     voice = p.getBool("voice", voice);
+    phrases = p.getBool("phr", phrases);
     russian = p.getBool("ru", russian);
     claudeToken = p.getString("ctoken", claudeToken);
     claudeIgnore = p.getString("cignore", claudeIgnore);
@@ -75,6 +77,7 @@ struct Settings {
     p.putUChar("bl", brightness);
     p.putBool("blpol", blActiveLow);
     p.putBool("voice", voice);
+    p.putBool("phr", phrases);
     p.putBool("ru", russian);
     p.putString("ctoken", claudeToken);
     p.putString("cignore", claudeIgnore);

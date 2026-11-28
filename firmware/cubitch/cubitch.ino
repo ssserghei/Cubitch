@@ -47,6 +47,17 @@ static bool meme(const char *event, bool popup = false) {
   Serial.printf("meme: %s\r\n", event);
   return true;
 }
+// ---------- voice phrases ----------
+// Recorded clips in /emmc/sounds/<event>/*.wav (see Sound.h). An event with clips speaks a random one
+// instead of its melody; an event without clips keeps the melody. Events: boot, wake, sleep, timer_start,
+// break_start, timer_pause, timer_resume, timer_stop, timer_peek, timer_done, timer_remind, 8ball_yes,
+// 8ball_maybe, 8ball_no, dice, dice_1 .. dice_6, claude_waiting, claude_remind, claude_done, claude_error,
+// voice_wake, weather_clear .. weather_storm (same names as the weather memes).
+static bool say(const char *event) {
+  if (!sound.phrase(event)) return false;
+  Serial.printf("phrase: %s\r\n", event);
+  return true;
+}
 static void schedulePeek(bool first) {
   uint32_t lo = first ? Cfg::PEEK_FIRST_MIN_S : Cfg::PEEK_MIN_S, hi = first ? Cfg::PEEK_FIRST_MAX_S : Cfg::PEEK_MAX_S;
   nextPeek = millis() + (lo + esp_random() % (hi - lo + 1)) * 1000UL;
@@ -66,7 +77,9 @@ static void pollWeatherMeme() {
   if (!w.valid || w.updatedMs == seen) return;
   seen = w.updatedMs;
   const char *ev = weatherEvent(w.code);
-  if (ev != last && pomo.state() == Pomodoro::IDLE && meme(ev)) last = ev;  // only when the kind of weather changes
+  if (ev == last || pomo.state() != Pomodoro::IDLE || orient.face() == FACE_DOWN) return;  // only when the kind of weather changes
+  bool shown = meme(ev), spoken = say(ev);
+  if (shown || spoken) last = ev;
 }
 
 // ---------- face handling ----------
@@ -83,15 +96,15 @@ static void onFace(uint8_t f) {
   holdUntil = 0;
   ballMeme = nullptr;
   ballActive = false;
-  if (f == FACE_DOWN) { pomo.stop(); return; }
+  if (f == FACE_DOWN) { pomo.stop(); say("sleep"); return; }
   if (settings.faceMinutes[f]) {
     pomo.start(settings.faceMinutes[f], millis());
-    sound.timerStart();
+    if (!say(settings.faceMinutes[f] <= 10 ? "break_start" : "timer_start")) sound.timerStart();
     meme(settings.faceMinutes[f] <= 10 ? "break_start" : "timer_start");
     schedulePeek(true);
   } else {
     pomo.stop();
-    sound.faceChanged();
+    if (!(woke && say("wake"))) sound.faceChanged();
     if (woke) meme("wake");
   }
 }
@@ -160,6 +173,7 @@ static void eightBall() {
   ui.wake();
   static const Sound::Note chime[] = {{392, 90}, {523, 90}, {659, 90}, {784, 220}};
   sound.play(chime, 4);
+  say(EightBall::memeEvent(kind));  // the answer read out after the chime: 8ball_yes, 8ball_maybe, 8ball_no
   ballText = EightBall::upper(answer);
   ballStart = millis();
   ballActive = true;
@@ -181,11 +195,11 @@ static void rollDice() {
     delay(60 + i * 12);
   }
   ui.showDice(value);
-  static const Sound::Note fanfare[] = {{784, 80}, {1047, 160}};
-  sound.play(fanfare, 2);
-  holdUntil = millis() + 8000;
   static char ev[] = "dice_0";
   ev[5] = '0' + value;
+  static const Sound::Note fanfare[] = {{784, 80}, {1047, 160}};
+  if (!say(ev) && !say("dice")) sound.play(fanfare, 2);
+  holdUntil = millis() + 8000;
   ballMeme = ev;  // optional meme per number: events dice_1 .. dice_6
   ballMemeAt = millis() + 3500;
 }
@@ -277,8 +291,8 @@ static void pollButton() {
     if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // "I saw it": stop the reminders
     if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
       pomo.togglePause(millis());
-      if (pomo.state() == Pomodoro::PAUSED) { sound.timerPause(); meme("timer_pause", true); }
-      else { sound.click(); memes.stop(); ui.invalidate(); schedulePeek(false); }
+      if (pomo.state() == Pomodoro::PAUSED) { if (!say("timer_pause")) sound.timerPause(); meme("timer_pause", true); }
+      else { if (!say("timer_resume")) sound.click(); memes.stop(); ui.invalidate(); schedulePeek(false); }
     } else if (pomo.state() == Pomodoro::DONE) {
       pomo.stop();
       sound.stop();
@@ -384,7 +398,9 @@ static void help(Print &out) {
     "  voice [on|off]              offline voice commands: state and the phrase list\r\n"
     "  memes                       eMMC info and the meme files\r\n"
     "  memes on|off                enable / disable meme playback\r\n"
-    "  play <event> [pop]          play an event's meme now, e.g. 'play timer_peek pop'\r\n");
+    "  play <event> [pop]          play an event's meme now, e.g. 'play timer_peek pop'\r\n"
+    "  say <event> [file]          play a voice phrase now, e.g. 'say timer_done'\r\n"
+    "  phrases [on|off]            recorded phrases instead of melodies (files in /emmc/sounds/<event>/)\r\n");
 }
 
 static void handleLine(String line, Print &out) {
@@ -483,7 +499,7 @@ static void handleLine(String line, Print &out) {
     memes.stop();
     ui.invalidate();
     pomo.start(a, millis());
-    sound.timerStart();
+    if (!say(a <= 10 ? "break_start" : "timer_start")) sound.timerStart();
     meme(a <= 10 ? "break_start" : "timer_start");
     schedulePeek(true);
     out.printf("timer started: %d min\r\n", a);
@@ -531,6 +547,22 @@ static void handleLine(String line, Print &out) {
     int s2 = arg.indexOf(' ');
     String ev = s2 < 0 ? arg : arg.substring(0, s2);
     if (!meme(ev.c_str(), s2 > 0)) out.printf("nothing to play in %s/%s\r\n", MEME_ROOT, ev.c_str());
+  } else if (cmd == "say" && arg.length()) {  // say <event> [file]
+    int s2 = arg.indexOf(' ');
+    String ev = s2 < 0 ? arg : arg.substring(0, s2), file = s2 < 0 ? "" : arg.substring(s2 + 1);
+    sound.stop();
+    bool was = sound.phrases;
+    sound.phrases = true;  // a test from the console plays even with phrases off
+    bool ok = sound.phrase(ev.c_str(), file.c_str());
+    sound.phrases = was;
+    if (ok) out.printf("saying %s %s\r\n", ev.c_str(), file.c_str());
+    else out.printf("no phrase in %s/%s\r\n", SOUND_ROOT, ev.c_str());
+  } else if (cmd == "phrases") {
+    if (arg == "on" || arg == "off") {
+      settings.phrases = sound.phrases = arg == "on";
+      settings.save();
+    }
+    out.printf("phrases: %s (folders in %s, one per event)\r\n", settings.phrases ? "on" : "off", SOUND_ROOT);
   } else out.print("unknown command or bad arguments, try help\r\n");
 }
 
@@ -549,7 +581,7 @@ static void voiceCommand(int id) {
   auto startTimer = [](int minutes) {
     memes.stop();
     pomo.start(minutes, millis());
-    sound.timerStart();
+    if (!say(minutes <= 10 ? "break_start" : "timer_start")) sound.timerStart();
     meme(minutes <= 10 ? "break_start" : "timer_start");
     schedulePeek(true);
   };
@@ -558,9 +590,9 @@ static void voiceCommand(int id) {
     case VoiceCmd::START_5: startTimer(5); break;
     case VoiceCmd::START_15: startTimer(15); break;
     case VoiceCmd::START_45: startTimer(45); break;
-    case VoiceCmd::STOP: pomo.stop(); sound.stop(); memes.stop(); sound.timerPause(); break;
-    case VoiceCmd::PAUSE: if (pomo.state() == Pomodoro::RUNNING) { pomo.togglePause(millis()); sound.timerPause(); } break;
-    case VoiceCmd::RESUME: if (pomo.state() == Pomodoro::PAUSED) { pomo.togglePause(millis()); sound.click(); schedulePeek(false); } break;
+    case VoiceCmd::STOP: pomo.stop(); sound.stop(); memes.stop(); if (!say("timer_stop")) sound.timerPause(); break;
+    case VoiceCmd::PAUSE: if (pomo.state() == Pomodoro::RUNNING) { pomo.togglePause(millis()); if (!say("timer_pause")) sound.timerPause(); } break;
+    case VoiceCmd::RESUME: if (pomo.state() == Pomodoro::PAUSED) { pomo.togglePause(millis()); if (!say("timer_resume")) sound.click(); schedulePeek(false); } break;
     case VoiceCmd::WEATHER: weather.refreshNow(); sound.click(); break;
     case VoiceCmd::LOUDER: settings.volume = min(100, settings.volume + 20); settings.save(); sound.setVolume(settings.volume); sound.faceChanged(); break;
     case VoiceCmd::QUIETER: settings.volume = max(0, settings.volume - 20); settings.save(); sound.setVolume(settings.volume); sound.faceChanged(); break;
@@ -577,7 +609,7 @@ static void pollVoice() {
   switch (voice.poll(id)) {
     case Voice::WAKE:
       Serial.print("voice: wake word\r\n");
-      sound.note(1320, 70);
+      if (!say("voice_wake")) sound.note(1320, 70);
       if (orient.face() != FACE_DOWN && !calStep && !meme("voice_wake", true)) {
         memes.stop();
         ui.showMessage("YES?", "say a command", Ui::CYAN);
@@ -606,10 +638,10 @@ static void claudeSignal(ClaudeLink::Signal sig) {
   static const Sound::Note finished[] = {{784, 90}, {988, 90}, {1175, 90}, {1568, 240}};
   static const Sound::Note failed[] = {{330, 180}, {262, 320}};
   switch (sig) {
-    case ClaudeLink::SIG_WAITING: sound.play(needYou, 5); if (!calStep) meme("claude_waiting", true); break;
-    case ClaudeLink::SIG_REMIND: sound.play(nudge, 2); if (!calStep) meme("claude_waiting", true); break;
-    case ClaudeLink::SIG_DONE: sound.play(finished, 4); if (!calStep) meme("claude_done", true); break;
-    case ClaudeLink::SIG_ERROR: sound.play(failed, 2); if (!calStep) meme("claude_error", true); break;
+    case ClaudeLink::SIG_WAITING: if (!say("claude_waiting")) sound.play(needYou, 5); if (!calStep) meme("claude_waiting", true); break;
+    case ClaudeLink::SIG_REMIND: if (!say("claude_remind")) sound.play(nudge, 2); if (!calStep) meme("claude_waiting", true); break;
+    case ClaudeLink::SIG_DONE: if (!say("claude_done")) sound.play(finished, 4); if (!calStep) meme("claude_done", true); break;
+    case ClaudeLink::SIG_ERROR: if (!say("claude_error")) sound.play(failed, 2); if (!calStep) meme("claude_error", true); break;
     default: break;
   }
 }
@@ -650,14 +682,14 @@ static String webStatus() {
     "\"timer\":{\"state\":\"%s\",\"left\":%lu,\"total\":%lu},\"pomodoros\":%lu,\"time\":\"%s\","
     "\"wifi\":{\"ssid\":\"%s\",\"online\":%s,\"ip\":\"%s\",\"rssi\":%d,\"ap\":%s,\"state\":\"%s\"},"
     "\"weather\":{\"valid\":%s,\"text\":\"%s\",\"temp\":%.1f,\"feels\":%.1f,\"hum\":%d,\"wind\":%.1f,\"tmin\":%.1f,\"tmax\":%.1f,\"rain\":%d,\"age\":%lu},"
-    "\"vol\":%u,\"bl\":%u,\"lat\":%.4f,\"lon\":%.4f,\"lang\":\"%s\",\"memes\":%s,\"emmc\":{\"ok\":%s,\"total\":%.2f,\"free\":%.2f},\"faces\":[",
+    "\"vol\":%u,\"bl\":%u,\"lat\":%.4f,\"lon\":%.4f,\"lang\":\"%s\",\"memes\":%s,\"phrases\":%s,\"emmc\":{\"ok\":%s,\"total\":%.2f,\"free\":%.2f},\"faces\":[",
     CUBITCH_VERSION, ESP.getFreeHeap(), millis() / 1000, orient.face(), faceName(orient.face()), imu.name(),
     pomo.stateName(), (unsigned long)pomo.leftSeconds(), (unsigned long)pomo.totalSeconds(), (unsigned long)settings.pomodoros, clock,
     ssid.c_str(), weather.online() ? "true" : "false", weather.online() ? WiFi.localIP().toString().c_str() : "", weather.online() ? WiFi.RSSI() : 0,
     (WiFi.getMode() & WIFI_AP) ? "true" : "false", weather.state(),
     w.valid ? "true" : "false", weatherText(w.code), w.temp, w.feels, w.humidity, w.wind, w.tMin, w.tMax, w.precipProb,
     (unsigned long)((millis() - w.updatedMs) / 1000),
-    settings.volume, settings.brightness, settings.lat, settings.lon, settings.russian ? "ru" : "en", memes.enabled ? "true" : "false", emmc ? "true" : "false", total, free);
+    settings.volume, settings.brightness, settings.lat, settings.lon, settings.russian ? "ru" : "en", memes.enabled ? "true" : "false", settings.phrases ? "true" : "false", emmc ? "true" : "false", total, free);
   String out(b, n < (int)sizeof b ? n : (int)sizeof b - 1);
   out.remove(out.length() - 10);  // drop ,"faces":[ - the Claude block goes in front of it
   out += ",\"claude\":{\"events\":" + String(claude.events) + ",\"token\":\"" + settings.claudeToken + "\",\"ignore\":\"" + settings.claudeIgnore +
@@ -724,12 +756,14 @@ void setup() {
   web.wifi = webWifi;
   web.frame = [] { return ui.frame(); };
   web.claude = webClaude;
+  web.soundStop = [] { sound.stop(); };
   web.ballGet = [] { return EightBall::list(settings.russian); };
   web.ballSet = [](const String &text) { return EightBall::save(settings.russian, text); };
 
   Wire.begin(Pin::I2C_SDA, Pin::I2C_SCL, 400000);
   bool haveImu = imu.begin(Wire);
   bool haveSound = sound.begin(settings.volume);
+  sound.phrases = settings.phrases;
   weather.begin();
   voiceStart();
 
@@ -743,7 +777,7 @@ void setup() {
   else Serial.printf("eMMC: mount FAILED (%s) - memes are off\r\n", memes.error());
   if (settings.ssid.isEmpty()) Serial.print("Wi-Fi not configured: join the access point Cubitch-Setup and open http://192.168.4.1/ (or: wifi <ssid> <password>)\r\n");
   if (!haveImu) orient.force(FACE_UP);
-  sound.faceChanged();
+  if (!say("boot")) sound.faceChanged();
   if (!meme("boot")) delay(800);
 }
 
@@ -755,17 +789,18 @@ void loop() {
     settings.pomodoros++;
     settings.save();
     lastAlarm = millis();
-    sound.timerDone();
+    if (!say("timer_done")) sound.timerDone();
     meme("timer_done");
     Serial.printf("timer done, total %lu\r\n", (unsigned long)settings.pomodoros);
   }
   if (pomo.state() == Pomodoro::DONE && pomo.doneSince(millis()) < Cfg::DONE_ALARM_TOTAL_MS &&
       millis() - lastAlarm > Cfg::DONE_ALARM_PERIOD_MS) {
     lastAlarm = millis();
-    sound.timerDone();
+    if (!say("timer_remind")) sound.timerDone();  // the repeats every 10 s for a minute
   }
   if (pomo.state() == Pomodoro::RUNNING && !memes.playing() && (int32_t)(millis() - nextPeek) >= 0) {
     meme("timer_peek", true);  // the watcher pops up from the bottom edge
+    say("timer_peek");
     schedulePeek(false);
   }
   if (memes.playing() && !memes.update(ui.display())) ui.invalidate();

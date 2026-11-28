@@ -5,6 +5,7 @@ build/
 emmc_backup/
 Secrets.h
 media_src/
+voice_src/
 out/
 *.cba
 __pycache__/
