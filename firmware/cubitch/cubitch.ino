@@ -890,7 +890,7 @@ void setup() {
   focus.load();
   pet.begin(settings.russian);
   web.extra = [](WebServer &srv) {
-    focusPageRoutes(srv, [] {
+    focusPageRoutes(srv, []() -> String {
       return "{\"stats\":" + stats.json() + ",\"focus\":" + focus.json() + ",\"pet\":" +
              pet.json(millis(), focus.focusWithoutBreak(), stats.streak(), stats.best(), settings.russian) +
              ",\"faces\":[" + String(settings.faceMinutes[FACE_SIDE_A]) + "," + String(settings.faceMinutes[FACE_SIDE_B]) + "," +
