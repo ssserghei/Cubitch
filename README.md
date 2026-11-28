@@ -21,7 +21,9 @@ are counted ("2 working 1 waiting"); the screen shows the one that needs attenti
 fresh DONE take the screen even from a running Pomodoro timer (the timer keeps counting); WORKING only replaces the
 idle weather screen. The button on the cube silences the reminders.
 
-The project name is the last folder of the session's working directory. A project can be hidden or shown under
+The project name is found by the hook script: the repository name of the git remote `origin` (so every worktree of
+a repository, whatever its folder is called, shows the real project), else the folder of the main worktree, else the
+last folder of the session's working directory. `CUBITCH_PROJECT` in the environment overrides it. A project can be hidden or shown under
 another name: the *Hide projects* and *Rename* fields in the Claude Code block of the web page, or
 `claude ignore name,other` and `claude alias name=Label` on the console (an empty list clears it). Optional memes: events `claude_waiting`,
 `claude_done`, `claude_error`.

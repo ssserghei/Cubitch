@@ -36,7 +36,8 @@ class ClaudeLink {
     return n[s];
   }
 
-  Signal handle(const String &body, uint32_t now) {
+  // 'named' = project name worked out by the hook script (git repository); empty = use the folder of cwd.
+  Signal handle(const String &body, uint32_t now, const String &named = "") {
     char event[28] = "", id[12] = "", cwd[200] = "", tool[24] = "", ntype[32] = "", note[96] = "";
     if (!jsonStr(body, "hook_event_name", event, sizeof event)) return SIG_NONE;
     jsonStr(body, "session_id", id, sizeof id);
@@ -52,6 +53,9 @@ class ClaudeLink {
     if (jsonStr(body, "cwd", cwd, sizeof cwd)) {
       base = cwd;
       for (const char *p = cwd; *p; p++) if ((*p == '/' || *p == '\\') && p[1]) base = p + 1;
+    }
+    if (named.length()) base = named.c_str();
+    if (base) {
       if (listHas(ignore, base)) {
         if (s) { s->used = false; version++; }
         ignored++;

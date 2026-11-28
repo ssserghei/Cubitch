@@ -42,6 +42,8 @@ static uint32_t petUntil = 0, petPeek = 0;  // its screen is open until petUntil
 static uint32_t lastAlarm = 0, nextPeek = 0, holdUntil = 0;
 static const char *ballMeme = nullptr;  // meme of the last 8 Ball answer, played a moment later
 static uint32_t ballMemeAt = 0, shakeFreeze = 0, ballStart = 0;
+static uint32_t deviceShown = 0;  // millis() when the device status screen was opened, 0 = closed
+static Ui::DeviceInfo deviceInfo;
 static String ballText;       // answer being animated
 static bool ballActive = false;
 
@@ -121,6 +123,7 @@ static void onFace(uint8_t f) {
   holdUntil = 0;
   ballMeme = nullptr;
   ballActive = false;
+  deviceShown = 0;
   petUntil = 0;
   if (f == FACE_DOWN) {
     // Screen down inside the focus hours = do not disturb; in "timer" mode a running focus timer goes on
@@ -324,29 +327,76 @@ static void pollImu() {
   if (orient.update(gSmooth, settings.axisMap, millis())) onFace(orient.face());
 }
 
+// ---------- device status screen ----------
+static const char *resetReasonText();
+static void showDeviceStatus() {
+  Ui::DeviceInfo &di = deviceInfo;
+  memset(&di, 0, sizeof di);
+  snprintf(di.title, sizeof di.title, "CUBITCH %s", CUBITCH_VERSION);
+  bool online = weather.online();
+  strlcpy(di.ip, online ? WiFi.localIP().toString().c_str() : (WiFi.getMode() & WIFI_AP) ? "192.168.4.1" : "no network", sizeof di.ip);
+  int rssi = online ? WiFi.RSSI() : -100;
+  di.wifiPct = constrain((rssi + 90) * 2, 0, 100);  // -90 dBm = 0, -40 dBm = 100
+  uint32_t ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ramTotal = heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+  di.ramPct = ramTotal ? ram * 100 / ramTotal : 0;
+  double total = 0, free = 0;
+  bool emmc = memes.space(total, free);
+  di.emmcPct = emmc && total > 0 ? (uint8_t)(free * 100 / total) : 0;
+  uint32_t up = millis() / 1000;
+  if (online) snprintf(di.lines[0], 36, "%.17s %d dBm", settings.ssid.c_str(), rssi);
+  else snprintf(di.lines[0], 36, (WiFi.getMode() & WIFI_AP) ? "setup AP: Cubitch-Setup" : "Wi-Fi: not connected");
+  if (up < 3600) snprintf(di.lines[1], 36, "up %lum %02lus, %s", (unsigned long)(up / 60), (unsigned long)(up % 60), resetReasonText());
+  else snprintf(di.lines[1], 36, "up %luh %02lum, %s", (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), resetReasonText());
+  snprintf(di.lines[2], 36, "RAM %luK  PSRAM %.1fM free", (unsigned long)(ram / 1024), ESP.getFreePsram() / 1048576.0);
+  if (emmc) snprintf(di.lines[3], 36, "eMMC %.1f of %.1f GB free", free, total);
+  else snprintf(di.lines[3], 36, "eMMC: not mounted");
+  snprintf(di.lines[4], 36, "chip %.0f C, %s", temperatureRead(), imu.present() ? "IMU ok" : "no IMU");
+  snprintf(di.lines[5], 36, "voice %s", voice.on() ? "on" : "off");
+  memes.stop();
+  ui.wake();
+  ui.invalidate();
+  deviceShown = millis() | 1;
+  static const Sound::Note blip[] = {{1200, 40}, {0, 30}, {1600, 40}, {0, 30}, {2000, 60}};
+  sound.play(blip, 5);
+}
+
+// ---------- button (IO38) ----------
+//   short press : close the device screen / "I saw it" for a waiting Claude session / pause or resume the timer /
+//                 clear a finished timer / cookie or close on the pet screen / open the pet - whichever applies first
+//   long press  : device status screen (hold for 0.7 s)
+static void buttonShort() {
+  if (deviceShown) { deviceShown = 0; ui.invalidate(); sound.click(); return; }
+  if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // stop the reminders
+  if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
+    pomo.togglePause(millis());
+    if (pomo.state() == Pomodoro::PAUSED) { sound.timerPause(); meme("timer_pause", true); }
+    else { sound.click(); memes.stop(); ui.invalidate(); schedulePeek(false); }
+  } else if (pomo.state() == Pomodoro::DONE) {
+    pomo.stop();
+    sound.stop();
+  } else if ((int32_t)(millis() - petUntil) < 0) {  // on the pet's screen: give it a cookie, or close
+    if (pet.feed(millis())) { petUntil = millis() + 30000; static const Sound::Note nom[] = {{660, 50}, {0, 40}, {660, 50}}; sound.play(nom, 3); }
+    else { petUntil = 0; ui.invalidate(); sound.click(); }
+  } else {  // idle: open the pet's screen (the weather refreshes by itself)
+    openPet();
+    sound.click();
+  }
+}
 static void pollButton() {
-  static bool was = false;
+  static bool was = false, longDone = false;
   static uint32_t since = 0;
   bool down = digitalRead(Pin::BUTTON) == LOW;
-  if (down != was && millis() - since > 40) {
+  uint32_t now = millis();
+  if (down != was && now - since > 40) {
     was = down;
-    since = millis();
-    if (!down) return;
-    if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // "I saw it": stop the reminders
-    if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
-      pomo.togglePause(millis());
-      if (pomo.state() == Pomodoro::PAUSED) { sound.timerPause(); meme("timer_pause", true); }
-      else { sound.click(); memes.stop(); ui.invalidate(); schedulePeek(false); }
-    } else if (pomo.state() == Pomodoro::DONE) {
-      pomo.stop();
-      sound.stop();
-    } else if ((int32_t)(millis() - petUntil) < 0) {  // on the pet's screen: give it a cookie, or close
-      if (pet.feed(millis())) { petUntil = millis() + 30000; static const Sound::Note nom[] = {{660, 50}, {0, 40}, {660, 50}}; sound.play(nom, 3); }
-      else { petUntil = 0; ui.invalidate(); sound.click(); }
-    } else {  // idle: open the pet's screen (the weather refreshes by itself)
-      openPet();
-      sound.click();
-    }
+    uint32_t held = now - since;
+    since = now;
+    if (down) longDone = false;
+    else if (!longDone && held < 700) buttonShort();
+  }
+  if (down && was && !longDone && now - since >= 700) {
+    longDone = true;
+    showDeviceStatus();
   }
 }
 
@@ -361,6 +411,10 @@ static void render() {
   if (millis() - last < 100) return;
   last = millis();
   if (calStep) return;  // the calibration wizard owns the screen
+  if (deviceShown) {  // device status: stays for 15 s or until a short press
+    if (millis() - deviceShown > 15000) { deviceShown = 0; ui.invalidate(); }
+    else { ui.showDevice(deviceInfo, millis() - deviceShown); return; }
+  }
   if (orient.face() == FACE_DOWN) { ui.showSleep(); return; }
   if (memes.playing()) return;  // the meme player owns the screen (see loop)
   if (holdUntil) {                // test pattern stays up
@@ -375,7 +429,7 @@ static void render() {
   bool urgent = cs && (cs->state == ClaudeLink::WAITING || cs->state == ClaudeLink::ERROR ||
                        (cs->state == ClaudeLink::DONE && millis() - cs->since < ClaudeLink::DONE_FRESH_MS));
   if (cs && (urgent || (!timerOn && pomo.state() != Pomodoro::DONE))) {
-    ui.showClaude(*cs, claude.count(ClaudeLink::WORKING), claude.count(ClaudeLink::WAITING), claude.version, millis());
+    ui.showClaude(claude, *cs, millis());
     return;
   }
   bool ru = settings.russian;
@@ -526,6 +580,7 @@ static void help(Print &out) {
     "  rot <face> <0..3>           screen rotation for a face\r\n"
     "  axis <a> <b> <c>            accelerometer mounting, e.g. 'axis 1 2 3' or 'axis -2 1 3'\r\n"
     "  imu                         I2C scan + raw acceleration\r\n"
+    "  device                      device status screen (also: hold the button)\r\n"
     "  bootlog                     the last starts: reset reason, previous run, crash backtrace if any\r\n"
     "  claude [clear|token <t>]    Claude Code sessions seen through the hooks / forget them / set the token\r\n"
     "  claude ignore a,b           projects (folder names) that are never shown; empty list = show all\r\n"
@@ -594,6 +649,9 @@ static void handleLine(String line, Print &out) {
   } else if (cmd == "axis" && sscanf(arg.c_str(), "%d %d %d", &a, &b, &c) == 3 && abs(a) >= 1 && abs(a) <= 3 && abs(b) >= 1 && abs(b) <= 3 && abs(c) >= 1 && abs(c) <= 3) {
     settings.axisMap[0] = a; settings.axisMap[1] = b; settings.axisMap[2] = c; settings.save();
     out.printf("axis map %d %d %d\r\n", a, b, c);
+  } else if (cmd == "device") {
+    showDeviceStatus();
+    out.print("device status on the screen for 15 s (same as a long press of the button)\r\n");
   } else if (cmd == "bootlog") {
     bootLogPrint(out);
   } else if (cmd == "claude") {
@@ -779,9 +837,9 @@ static void claudeSignal(ClaudeLink::Signal sig) {
     default: break;
   }
 }
-static int webClaude(const String &body, const String &token) {
+static int webClaude(const String &body, const String &token, const String &project) {
   if (token != settings.claudeToken) return 401;
-  claudeSignal(claude.handle(body, millis()));
+  claudeSignal(claude.handle(body, millis(), project));
   return 200;
 }
 static void printClaude(Print &out) {
@@ -1001,6 +1059,8 @@ void loop() {
   pollWeatherMeme();
   pollVoice();
   { static uint32_t t = 0; if (millis() - t > 250) { t = millis(); claudeSignal(claude.tick(millis())); } }
+  // Blue LED: blinks while a Claude Code session waits for the user (also with the display face down)
+  digitalWrite(Pin::LED_B, claude.count(ClaudeLink::WAITING) && (millis() / 350) % 2);
   web.loop();
   render();
   delay(5);
