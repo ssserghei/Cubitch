@@ -37,7 +37,7 @@ python tools/voice-bridge/autostart.py --install       # start the bridge at eve
 * The cube's address and token come from `tools/claude-hooks/cubitch-hook.conf` (the one the status hooks use).
   Other settings: copy `voice-bridge.conf.example` to `voice-bridge.conf`.
 * Windows asks whether Python may accept connections on private networks: allow it (the cube connects to port 8765).
-* The cube finds the bridge by itself: the bridge says hello every minute. `claude` on the cube's console shows
+* The cube finds the bridge by itself: the bridge says hello every 20 s, and the cube remembers its address across reboots. `claude` on the cube's console shows
   `voice bridge: http://<pc>:8765`.
 * Claude: by default your Claude Code login (`claude -p`, no API key), working in `workdir` with the default
   permission mode, so in a voice question Claude can read but anything that needs approval is refused.

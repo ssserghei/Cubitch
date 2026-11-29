@@ -15,6 +15,7 @@
 #pragma once
 #include <Arduino.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <sys/stat.h>
 #include "Config.h"
@@ -29,7 +30,7 @@ class Talk {
   enum State : uint8_t { IDLE, LISTENING, THINKING, SPEAKING, FAILED };
   static constexpr uint32_t MAX_MS = 15000;                  // longest recording
   static constexpr uint32_t MIN_MS = 400;                    // shorter than this = a slip of the finger, dropped
-  static constexpr uint32_t BRIDGE_ALIVE_MS = 3UL * 60000;   // the bridge says hello every minute
+  static constexpr uint32_t BRIDGE_ALIVE_MS = 3UL * 60000;   // the bridge says hello every 20 s
   static constexpr uint32_t OPEN_MS = 25000;                 // after a reply: hold the button to answer
   static constexpr const char *REPLY_DIR = SOUND_ROOT "/_talk";
   static constexpr const char *REPLY_FILE = "reply.wav";
@@ -41,19 +42,34 @@ class Talk {
     samples = (int16_t *)heap_caps_malloc(44 + MAX_SAMPLES * 2, MALLOC_CAP_SPIRAM);
     if (!samples) { setError("no PSRAM for the recording"); return false; }
     xTaskCreatePinnedToCore(taskEntry, "talk", 8192, this, 2, &task, 0);
+    // The last bridge address survives a reboot: right after boot the bridge has not said hello yet (it does every
+    // 20 s), and "PC bridge not running" was shown although it was.
+    Preferences p;
+    if (p.begin("talk", true)) {
+      uint32_t ip = p.getUInt("ip", 0);
+      uint16_t port = p.getUShort("port", 0);
+      p.end();
+      if (ip && port) { bridgeIp = IPAddress(ip); bridgePort = port; remembered = true; }
+    }
     return true;
   }
   bool ready() const { return samples && task; }
 
   // ---------- bridge ----------
   void hello(IPAddress ip, uint16_t port, const char *version, uint32_t now) {
+    if ((uint32_t)ip != (uint32_t)bridgeIp || port != bridgePort) {  // write flash only when it changes
+      Preferences p;
+      if (p.begin("talk", false)) { p.putUInt("ip", (uint32_t)ip); p.putUShort("port", port); p.end(); }
+    }
+    remembered = false;
     bridgeIp = ip;
     bridgePort = port;
     bridgeSeen = now | 1;
     strlcpy(bridgeVersion, version ? version : "", sizeof bridgeVersion);
   }
-  bool bridgeUp(uint32_t now) const { return bridgeSeen && now - bridgeSeen < BRIDGE_ALIVE_MS; }
-  String bridgeUrl() const { return bridgeSeen ? "http://" + bridgeIp.toString() + ":" + String(bridgePort) : ""; }
+  // Up = said hello lately, or (after a reboot, before the first hello) the remembered address not yet refused.
+  bool bridgeUp(uint32_t now) const { return (bridgeSeen && now - bridgeSeen < BRIDGE_ALIVE_MS) || remembered; }
+  String bridgeUrl() const { return bridgePort ? "http://" + bridgeIp.toString() + ":" + String(bridgePort) : ""; }
   const char *version() const { return bridgeVersion; }
 
   // ---------- from the main loop ----------
@@ -128,6 +144,7 @@ class Talk {
   IPAddress bridgeIp;
   uint16_t bridgePort = 0;
   uint32_t bridgeSeen = 0, lastReply = 0, turns = 0;
+  bool remembered = false;  // bridgeIp/Port come from flash, no hello since boot
   char bridgeVersion[16] = "";
   volatile State state = IDLE;
   volatile uint32_t since = 0;
@@ -251,6 +268,11 @@ class Talk {
     int rc = http.POST((uint8_t *)samples, 44 + n * 2);
     String body = rc > 0 ? http.getString() : "";
     http.end();
+    if (rc == HTTPC_ERROR_CONNECTION_REFUSED && remembered) {  // the remembered bridge is gone
+      remembered = false;
+      setError(ru ? "мост на ПК не отвечает" : "PC bridge not running");
+      return false;
+    }
     if (rc != 200) {
       char why[64];
       if (rc == 401) snprintf(why, sizeof why, ru ? "мост: неверный токен" : "bridge: wrong token");
