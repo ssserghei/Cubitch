@@ -14,6 +14,8 @@ workdir=
 claude=claude
 # tools the voice session may use without asking: read-only web, for weather and news ("" = none)
 claude_tools=WebSearch,WebFetch
+# where you are, for weather and local questions, e.g. Кишинёв, Молдова (empty = the cube's weather coordinates)
+location=
 # seconds Claude may take for a spoken answer (the cube waits 65 s in all)
 think_limit=45
 # api backend only
