@@ -43,6 +43,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "0.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Started hidden (autostart.py), no console window may flash up for claude, ffmpeg or piper.
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 DEFAULTS = {
     "cube_url": "",            # http://192.168.1.21
@@ -350,7 +352,7 @@ class Speech:
             return None
         path = base + ".wav"
         subprocess.run([exe, "--model", model, "--output_file", path], input=text.encode("utf-8"), check=True, timeout=60,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW)
         return path
 
     def _to_cube_wav(self, src, out):
@@ -358,7 +360,7 @@ class Speech:
         ff = self.ffmpeg()
         if ff:
             subprocess.run([ff, "-y", "-loglevel", "error", "-i", src, "-ac", "1", "-ar", "16000", "-sample_fmt", "s16",
-                            "-af", "dynaudnorm=f=200,volume=0.95", out], check=True, timeout=60)
+                            "-af", "dynaudnorm=f=200,volume=0.95", out], check=True, timeout=60, **NO_WINDOW)
             return os.path.exists(out)
         if src.endswith(".wav"):  # no ffmpeg: a 16-bit WAV goes as it is
             with wave.open(src, "rb") as w:
@@ -405,7 +407,8 @@ class Claude:
         workdir = os.path.expanduser(self.conf["workdir"] or "~")
         # The question goes in on stdin, never on the command line (no shell quoting of spoken text).
         # Default permission mode: in -p a tool that would need approval is simply denied.
-        r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env, timeout=180)
+        r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env, timeout=180,
+                           **NO_WINDOW)
         try:
             data = json.loads(r.stdout)
         except ValueError:

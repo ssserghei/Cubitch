@@ -23,7 +23,14 @@ pip install -r tools/voice-bridge/requirements.txt
 python tools/voice-bridge/cubitch_voice.py --check     # cube, speech, Claude: each says ok or why not
 python tools/voice-bridge/cubitch_voice.py             # leave it running
 python tools/claude-hooks/install.py --voice           # only for answering permission prompts by voice
+python tools/voice-bridge/autostart.py --install       # start the bridge at every logon, hidden (instead of leaving it running)
 ```
+
+* **Autostart:** `autostart.py --install` puts *Cubitch voice bridge.vbs* in your Startup folder (no admin rights) and
+  starts the bridge now, without a window. If the bridge stops it is started again after 10 s. `--status` shows
+  whether it runs and the last lines of `bridge-console.log`; `--restart` after a `git pull` or a change in
+  `voice-bridge.conf`; `--stop`, `--start`; `--remove` undoes it. Stop it before running the bridge by hand
+  (only one can use port 8765).
 
 * No microphone yet? `--say "Привет"` makes the running bridge speak on the cube, `--ask "Как дела?"` asks Claude
   first and speaks the reply: the whole output path (Claude, TTS, download, playback, screen) without recording.
@@ -65,6 +72,7 @@ on by default; lower `ask_wait` if the wait gets in the way.
 | File | What |
 |---|---|
 | `cubitch_voice.py` | the bridge (HTTP server, Whisper, Claude, TTS, the rules above) |
+| `autostart.py` | starts the bridge at Windows logon, hidden, and again when it stops |
 | `cubitch_permission.py` | the PermissionRequest hook Claude Code runs; hands the prompt to the bridge |
 | `voice-bridge.conf.example` | all settings with their defaults |
 | `test_bridge.py` | tests without microphone, Whisper or Claude: `python tools/voice-bridge/test_bridge.py` |
