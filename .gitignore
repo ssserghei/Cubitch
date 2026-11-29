@@ -15,3 +15,4 @@ tools/claude-hooks/cubitch-hook.conf
 tools/voice-bridge/voice-bridge.conf
 tools/voice-bridge/voice-bridge.log
 tools/voice-bridge/last_input.wav
+tools/voice-bridge/recordings/

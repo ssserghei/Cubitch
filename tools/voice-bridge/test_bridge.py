@@ -134,6 +134,17 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(self.events[-1]["hook_event_name"], "CubitchSay")
         self.assertEqual(self.events[-1]["text"], "Ответ на: привет")
 
+    def test_raw_recording(self):
+        import io, wave as wv
+        buf = io.BytesIO()
+        with wv.open(buf, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b"\x10\x00\xf0\xff" * 8000)
+        code, r = self.post("/talk?raw=1&ms=1000", buf.getvalue())
+        self.assertEqual(code, 200)
+        self.assertEqual(r["seconds"], 1.0)
+        self.assertTrue(os.path.exists(r["file"]))
+        os.remove(r["file"])
+
     def test_wrong_token(self):
         self.assertEqual(self.post("/talk", b"RIFF", token="nope")[0], 401)
 

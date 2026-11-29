@@ -892,6 +892,7 @@ static void help(Print &out) {
     "  claude ignore a,b           projects (folder names) that are never shown; empty list = show all\r\n"
     "  claude alias a=Name,b=Other show a project under another name\r\n"
     "  talk [stop|status]          ask Claude by voice through the PC bridge (stops after a pause)\r\n"
+    "  rec [seconds]               record the mic for that long (default 6) and save it on the PC as a WAV (bridge)\r\n"
     "  dice                        roll the dice (same as rolling or tossing the cube)\r\n"
     "  tune [name value]           gesture thresholds: shake_g, shake_hits, roll_faces, roll_window, toss_ms\r\n"
     "  8ball | lang ru|en          ask the Magic 8 Ball (same as shaking) / language of its answers\r\n"
@@ -998,6 +999,11 @@ static void handleLine(String line, Print &out) {
     out.print("device status on the screen for 15 s (same as a long press of the button)\r\n");
   } else if (cmd == "bootlog") {
     bootLogPrint(out);
+  } else if (cmd == "rec") {
+    int secs = arg.length() ? arg.toInt() : 6;
+    memes.stop();
+    if (talk.record(secs, millis())) { sound.note(1568, 60); out.printf("rec: recording %d s, speak now\r\n", secs); }
+    else out.printf("rec: %s\r\n", talk.replyText());
   } else if (cmd == "talk") {
     if (arg == "stop") { talk.cancel(); talk.close(); ui.invalidate(); out.print("talk: stopped\r\n"); }
     else if (arg == "status") {
