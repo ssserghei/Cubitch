@@ -13,6 +13,10 @@
 //   Stop                                          -> done        StopFailure -> error
 //   SessionEnd                                    -> session removed
 //
+// Two events come from the voice bridge (tools/voice-bridge), not from Claude Code:
+//   CubitchAsk      {session_id, ask_id, summary}  -> waiting, and this prompt may be answered by voice
+//   CubitchAskDone  {session_id, ask_id}           -> the prompt is answered (by voice, in the terminal) or gone
+//
 // No I/O here: handle() and tick() return a Signal and the app decides about sound, screen and memes.
 #pragma once
 #include <Arduino.h>
@@ -24,7 +28,7 @@ class ClaudeLink {
   struct Session {
     bool used;
     State state;
-    char id[12], project[40], tool[24], note[96];
+    char id[12], project[40], tool[24], note[96], ask[24];  // ask: id of a prompt the bridge can answer by voice
     uint32_t since, updated, reminded;
   };
   static constexpr int MAX = 6;
@@ -62,8 +66,10 @@ class ClaudeLink {
         return SIG_NONE;
       }
     }
+    const bool ours = !strncmp(event, "Cubitch", 7), existed = s;
+    if (!s && !strcmp(event, "CubitchAskDone")) return SIG_NONE;
     if (!s) s = create(id, now);
-    if (base) {
+    if (base && !(ours && existed)) {  // the bridge names folders more plainly than the hook: keep the hook's name
       String label = aliasOf(base);
       strlcpy(s->project, label.length() ? label.c_str() : base, sizeof s->project);
     }
@@ -81,14 +87,27 @@ class ClaudeLink {
       if (!strcmp(event, "PostToolUse")) strcpy(s->tool, "thinking");
     } else if (!strcmp(event, "PermissionRequest")) {
       set(s, WAITING, now);
-      if (jsonStr(body, "tool_name", tool, sizeof tool)) snprintf(s->note, sizeof s->note, "allow %s?", tool);
+      if (!s->ask[0] && jsonStr(body, "tool_name", tool, sizeof tool)) snprintf(s->note, sizeof s->note, "allow %s?", tool);
       if (before != WAITING) sig = SIG_WAITING;
+    } else if (!strcmp(event, "CubitchAsk")) {
+      set(s, WAITING, now);
+      jsonStr(body, "ask_id", s->ask, sizeof s->ask);
+      if (jsonStr(body, "summary", note, sizeof note)) strlcpy(s->note, note, sizeof s->note);
+      if (before != WAITING) sig = SIG_WAITING;
+    } else if (!strcmp(event, "CubitchAskDone")) {
+      char ask[24] = "";
+      jsonStr(body, "ask_id", ask, sizeof ask);
+      if (!strcmp(ask, s->ask)) {
+        s->ask[0] = 0;
+        if (s->state == WAITING) set(s, WORKING, now);  // the tool runs (or not) now; the next hook event tells
+        strcpy(s->tool, "thinking");
+      }
     } else if (!strcmp(event, "Notification")) {
       jsonStr(body, "notification_type", ntype, sizeof ntype);
       jsonStr(body, "message", note, sizeof note);
       if (!strcmp(ntype, "permission_prompt") || !strcmp(ntype, "elicitation_dialog") || !strcmp(ntype, "agent_needs_input")) {
         set(s, WAITING, now);
-        if (note[0]) strlcpy(s->note, note, sizeof s->note);
+        if (note[0] && !s->ask[0]) strlcpy(s->note, note, sizeof s->note);  // the bridge's summary says more
         if (before != WAITING) sig = SIG_WAITING;
       } else if (!strcmp(ntype, "idle_prompt")) {
         if (s->state == WORKING) set(s, DONE, now);
@@ -140,6 +159,13 @@ class ClaudeLink {
     return n;
   }
   void clear() { memset(sessions, 0, sizeof sessions); version++; }
+  // The waiting session whose prompt can be answered by voice (the one on the screen first), or nullptr.
+  const Session *askable(uint32_t now) const {
+    const Session *t = top(now);
+    if (t && t->state == WAITING && t->ask[0]) return t;
+    for (const Session &s : sessions) if (s.used && s.state == WAITING && s.ask[0]) return &s;
+    return nullptr;
+  }
   // The user reacted on the cube (button): stop nagging, keep the state.
   void acknowledge(uint32_t now) {
     for (Session &s : sessions) if (s.used && s.state == WAITING) s.since = now - REMIND_FOR_MS;
@@ -180,29 +206,7 @@ class ClaudeLink {
     return "";
   }
 
- private:
-  Session *find(const char *id) {
-    for (Session &s : sessions) if (s.used && !strcmp(s.id, id)) return &s;
-    return nullptr;
-  }
-  Session *create(const char *id, uint32_t now) {
-    Session *slot = nullptr;
-    for (Session &s : sessions) if (!s.used) { slot = &s; break; }
-    if (!slot) {  // table full: recycle the least interesting, oldest one
-      slot = &sessions[0];
-      for (Session &s : sessions) if (s.state < slot->state || (s.state == slot->state && s.updated < slot->updated)) slot = &s;
-    }
-    memset(slot, 0, sizeof *slot);
-    slot->used = true;
-    strlcpy(slot->id, id, sizeof slot->id);
-    strcpy(slot->project, "?");
-    slot->since = slot->updated = now;
-    return slot;
-  }
-  static void set(Session *s, State st, uint32_t now, bool restart = false) {
-    if (s->state != st || restart) { s->state = st; s->since = now; s->reminded = now; if (st != WAITING && st != DONE) s->note[0] = 0; }
-  }
-  // First "key":"value" in the JSON text, unescaped into out. Good enough for the flat fields used here.
+  // First "key":"value" in the JSON text, unescaped into out (also used by Talk.h).
   static bool jsonStr(const String &s, const char *key, char *out, size_t n) {
     String k = String("\"") + key + "\"";
     int i = s.indexOf(k), len = s.length();
@@ -230,4 +234,32 @@ class ClaudeLink {
     out[o] = 0;
     return true;
   }
+
+ private:
+  Session *find(const char *id) {
+    for (Session &s : sessions) if (s.used && !strcmp(s.id, id)) return &s;
+    return nullptr;
+  }
+  Session *create(const char *id, uint32_t now) {
+    Session *slot = nullptr;
+    for (Session &s : sessions) if (!s.used) { slot = &s; break; }
+    if (!slot) {  // table full: recycle the least interesting, oldest one
+      slot = &sessions[0];
+      for (Session &s : sessions) if (s.state < slot->state || (s.state == slot->state && s.updated < slot->updated)) slot = &s;
+    }
+    memset(slot, 0, sizeof *slot);
+    slot->used = true;
+    strlcpy(slot->id, id, sizeof slot->id);
+    strcpy(slot->project, "?");
+    slot->since = slot->updated = now;
+    return slot;
+  }
+  static void set(Session *s, State st, uint32_t now, bool restart = false) {
+    if (s->state != st || restart) {
+      s->state = st; s->since = now; s->reminded = now;
+      if (st != WAITING && st != DONE) s->note[0] = 0;
+      if (st != WAITING) s->ask[0] = 0;
+    }
+  }
+
 };

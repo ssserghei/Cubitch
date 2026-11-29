@@ -1,0 +1,38 @@
+# Copy to voice-bridge.conf (gitignored). Lines you leave out keep their defaults.
+# The cube's address and token are read from ../claude-hooks/cubitch-hook.conf when they are not set here.
+#cube_url=http://192.168.1.21
+#token=
+
+port=8765
+# what you speak: ru, en (auto = Whisper guesses)
+language=ru
+
+# Claude: code = your Claude Code login (claude -p), api = Claude API with ANTHROPIC_API_KEY
+backend=code
+# folder the voice session of Claude Code works in (empty = your home folder)
+workdir=
+claude=claude
+# api backend only
+model=claude-opus-5-5
+# a new conversation after this many seconds of silence
+forget_after=600
+
+# speech recognition (faster-whisper): tiny, base, small, medium, large-v3; device cpu or cuda
+stt_model=small
+stt_device=cpu
+
+# speech synthesis: edge (online), sapi (Windows voices), piper (offline, needs piper_model)
+tts=edge
+# edge: ru-RU-SvetlanaNeural, ru-RU-DmitryNeural, en-US-AriaNeural; sapi: part of the voice name
+tts_voice=
+piper_model=
+
+# permission prompts by voice (needs: python tools/claude-hooks/install.py --voice)
+voice_answers=on
+# ask the cube only when nobody used this PC's keyboard / mouse for away_after seconds (Windows)
+only_when_away=on
+away_after=60
+# how long a prompt waits for the spoken answer before the terminal dialog takes over
+ask_wait=45
+# tools whose prompts may be answered by voice; risky commands and files are refused anyway
+voice_tools=Bash,Edit,Write,MultiEdit,NotebookEdit,Read,Glob,Grep,WebFetch,WebSearch,TodoWrite

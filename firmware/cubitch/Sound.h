@@ -40,6 +40,7 @@ class Sound {
     rx16 = on;
     return i2s.configureRX(Cfg::AUDIO_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO, on ? I2S_RX_TRANSFORM_32_TO_16 : I2S_RX_TRANSFORM_NONE);
   }
+  bool rx16Mode() const { return rx16; }
   void setVolume(uint8_t pct) { volume = pct > 100 ? 100 : pct; }
 
   void note(uint16_t hz, uint16_t ms) {
@@ -93,12 +94,16 @@ class Sound {
     double sum = 0;
     int32_t peak = 0;
     size_t total = 0;
+    float dc = 0;  // running mean: the INMP441 has a DC offset that would hide the real level
     for (int k = 0; k < 14; k++) {
       size_t bytes = i2s.readBytes((char *)buf, rx16 ? sizeof buf / 2 : sizeof buf);
       size_t got = bytes / (rx16 ? 4 : 8);  // stereo frames
       if (k < 2) continue;  // settle
       for (size_t i = 0; i < got; i++) {
-        int32_t s = rx16 ? ((int16_t *)buf)[i * 2] : buf[i * 2] >> 8;
+        int32_t raw = rx16 ? ((int16_t *)buf)[i * 2] : buf[i * 2] >> 8;
+        if (!total && !i) dc = raw;
+        dc += (raw - dc) * 0.002f;
+        int32_t s = raw - (int32_t)dc;
         if (abs(s) > peak) peak = abs(s);
         sum += (double)s * s;
       }

@@ -14,7 +14,7 @@
 
 class Ui {
  public:
-  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE, CLAUDE, DEVICE, PET };
+  enum Screen : uint8_t { NONE, WEATHER, TIMER, DONE, SLEEP, MESSAGE, CLAUDE, DEVICE, PET, TALK };
 
   static constexpr uint16_t ORANGE = 0xFC60;
   static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF, GREY = 0x8410, DARK = 0x2104, RED = 0xF9C7, GREEN = 0x3666,
@@ -292,6 +292,47 @@ class Ui {
     flush();
   }
 
+  // Talking to Claude (Talk.h): a status word, the text (what was heard / the reply, word-wrapped), a hint at the
+  // bottom and the ring: mic level while listening, a running arc while thinking, a slow pulse while speaking.
+  // ring: 0 = listening, 1 = thinking, 2 = speaking, 3 = waiting for an answer, 4 = failed.
+  void showTalk(int ring, const char *title, const char *body, const char *hint, float level, uint32_t now) {
+    const int SEGS = 60;
+    enter(TALK);
+    g()->fillScreen(BLACK);
+    const uint16_t color = ring == 4 ? RED : ring == 0 ? GREEN : ring == 3 ? YELLOW : ORANGE;
+    for (int i = 0; i < SEGS; i++) {
+      uint16_t c = DARK;
+      if (ring == 0) c = i < (int)(SEGS * (0.08f + 0.92f * level)) ? color : DARK;
+      else if (ring == 1) c = (int)((now / 40 - i + 10 * SEGS) % SEGS) < 12 ? color : DARK;
+      else if (ring == 2) c = mix(DARK, color, 90 + (int)(120 * (0.5f + 0.5f * sinf(now / 260.0f + i * 0.1f))));
+      else if (ring == 3) c = mix(DARK, color, 110);
+      else c = color;
+      ringSeg(i, SEGS, c);
+    }
+    text("CLAUDE", 22, 1, GREY);
+    int len = fitU(FONT_BIG, title, 180);
+    drawU(FONT_BIG, 120 - widthU(FONT_BIG, title, len) / 2, 36, title, len, color);
+    // body: up to 6 lines, narrower near the top and bottom of the round panel
+    static const int room[] = {176, 196, 204, 204, 196, 176};
+    const char *p = body ? body : "";
+    int y = 74;
+    for (int l = 0; l < 6 && *p; l++) {
+      while (*p == ' ') p++;
+      int n = l == 5 ? fitU(FONT_SMALL, p, room[l] - 14) : fitWordsU(FONT_SMALL, p, room[l]);
+      if (!n) break;
+      bool more = l == 5 && p[n];
+      String line = String(p).substring(0, n) + (more ? "..." : "");
+      drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, line.c_str(), line.length()) / 2, y, line.c_str(), line.length(), l == 0 && ring <= 1 ? WHITE : ring == 4 ? WHITE : rgb(225, 225, 225));
+      p += n;
+      y += FONT_SMALL.h + 2;
+    }
+    if (hint && *hint) {
+      len = fitU(FONT_SMALL, hint, 150);
+      drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, hint, len) / 2, 188, hint, len, GREY);
+    }
+    flush();
+  }
+
   // Device status ("system check"): the address in the middle, facts appearing line by line like a boot
   // console, three gauges sweeping up on the ring: left = Wi-Fi signal, right = free internal RAM, bottom =
   // free eMMC. t = ms since the screen was opened.
@@ -330,7 +371,9 @@ class Ui {
         const char *s = di.lines[i];
         g()->fillRect(116, 72 + i * 19 + 4, 8, 10, BLACK);  // the cursor stood here
         int len = fitU(FONT_SMALL, s, i < 4 ? 196 : 160);
-        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, s, len) / 2, 72 + i * 19, s, len, i % 2 ? GREY : WHITE);
+        // a line that describes a gauge has the gauge's colour: Wi-Fi cyan, RAM green, eMMC orange
+        uint16_t color = i == 0 ? CYAN : i == 2 ? GREEN : i == 3 ? ORANGE : i % 2 ? GREY : WHITE;
+        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, s, len) / 2, 72 + i * 19, s, len, color);
       }
       cSegs = shown;
     }

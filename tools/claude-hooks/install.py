@@ -4,6 +4,8 @@
   python tools/claude-hooks/install.py                 # ~/.claude/settings.json: every project on this PC
   python tools/claude-hooks/install.py --project DIR   # DIR/.claude/settings.local.json: one project
   python tools/claude-hooks/install.py --remove        # take the Cubitch hooks out again
+  python tools/claude-hooks/install.py --voice         # also answer permission prompts by voice on the cube
+                                                       # (tools/voice-bridge; --no-voice takes only that hook out)
 
 A backup (settings.json.bak-<time>) is written next to the file before it is changed. Other hooks and settings
 are kept; running it twice does not add the hooks twice. Start a new Claude Code session afterwards.
@@ -28,15 +30,28 @@ def our_hook():
     return {"type": "command", "command": os.path.join(HERE, "cubitch-hook.sh"), "async": True, "timeout": 5}
 
 
+def voice_hook():
+    # Synchronous on purpose: Claude Code waits for the answer. The script itself gives up after ask_wait + 15 s.
+    script = os.path.join(HERE, "..", "voice-bridge", "cubitch_permission.py")
+    script = os.path.normpath(script).replace("\\", "/")
+    return {"type": "command", "command": sys.executable.replace("\\", "/"), "args": [script], "timeout": 90}
+
+
 def is_ours(hook):
     text = json.dumps(hook)
     return "cubitch-hook" in text or "/api/claude" in text
+
+
+def is_voice(hook):
+    return "cubitch_permission" in json.dumps(hook)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project", help="install into DIR/.claude/settings.local.json instead of the global file")
     ap.add_argument("--remove", action="store_true", help="remove the Cubitch hooks")
+    ap.add_argument("--voice", action="store_true", help="add the PermissionRequest hook of the voice bridge")
+    ap.add_argument("--no-voice", action="store_true", help="remove only the voice bridge hook")
     a = ap.parse_args()
     path = (os.path.join(a.project, ".claude", "settings.local.json") if a.project
             else os.path.join(os.path.expanduser("~"), ".claude", "settings.json"))
@@ -48,13 +63,22 @@ def main():
         shutil.copy2(path, backup)
         print("backup:", backup)
     hooks = data.setdefault("hooks", {})
-    for event in EVENTS:
+    if a.no_voice:
+        a.voice = False
+        events = ["PermissionRequest"]
+    else:
+        events = EVENTS
+    had_voice = any(is_voice(h) for g in hooks.get("PermissionRequest", []) for h in g.get("hooks", []))
+    for event in events:
         groups = hooks.get(event, [])
         for group in groups:  # drop our entries wherever they are, keep everything else
-            group["hooks"] = [h for h in group.get("hooks", []) if not is_ours(h)]
+            group["hooks"] = [h for h in group.get("hooks", [])
+                              if not (is_voice(h) if a.no_voice else (is_ours(h) or is_voice(h)))]
         groups = [g for g in groups if g.get("hooks")]
-        if not a.remove:
+        if not a.remove and not a.no_voice:
             groups.append({"hooks": [our_hook()]})
+            if event == "PermissionRequest" and (a.voice or had_voice):
+                groups.append({"hooks": [voice_hook()]})
         if groups:
             hooks[event] = groups
         else:
@@ -65,7 +89,9 @@ def main():
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
-    print(("removed from" if a.remove else "installed in"), path)
+    print(("removed from" if a.remove else "voice hook removed from" if a.no_voice else "installed in"), path)
+    if a.voice and not a.remove:
+        print("voice answers: on. Start the bridge: python tools/voice-bridge/cubitch_voice.py")
     if not os.path.exists(os.path.join(HERE, "cubitch-hook.conf")) and not os.environ.get("CUBITCH_URL"):
         print("note: create", os.path.join(HERE, "cubitch-hook.conf"), "with url=... and token=... (see README)")
 

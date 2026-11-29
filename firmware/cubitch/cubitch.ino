@@ -23,6 +23,7 @@
 #include "Stats.h"
 #include "Focus.h"
 #include "FocusPage.h"
+#include "Talk.h"
 
 Settings settings;
 static Imu imu;
@@ -35,6 +36,8 @@ static Memes memes;
 static Web web(memes);
 static Voice voice;
 static ClaudeLink claude;
+static Talk talk;     // talking to Claude through the voice bridge on the PC (Talk.h)
+static bool pttHeld = false;  // the button is held for push-to-talk
 static Demo demo;
 static Stats stats;   // pomodoros per day on the eMMC
 static Focus focus;   // long breaks, task, reminders, do-not-disturb, Slack/Telegram
@@ -62,7 +65,7 @@ static void demoStop(const char *why);
 // Events (folder names under /emmc/memes): boot, wake, timer_start, break_start, timer_peek, timer_pause,
 // timer_done, weather_clear, weather_cloudy, weather_fog, weather_rain, weather_snow, weather_storm.
 static bool meme(const char *event, bool popup = false) {
-  if (orient.face() == FACE_DOWN || introOn || demo.active()) return false;  // the intro and the demo own the screen
+  if (orient.face() == FACE_DOWN || introOn || demo.active() || talk.busy()) return false;  // the intro, the demo and a talk own the screen
   if (!memes.trigger(event, popup)) return false;
   ui.wake();
   Serial.printf("meme: %s\r\n", event);
@@ -75,7 +78,7 @@ static bool meme(const char *event, bool popup = false) {
 // 8ball_maybe, 8ball_no, dice, dice_1 .. dice_6, claude_waiting, claude_remind, claude_done, claude_error,
 // voice_wake, weather_clear .. weather_storm (same names as the weather memes).
 static bool say(const char *event) {
-  if (introOn || !sound.phrase(event)) return false;  // nothing talks over the song
+  if (introOn || talk.busy() || !sound.phrase(event)) return false;  // nothing talks over the song or a conversation
   Serial.printf("phrase: %s\r\n", event);
   return true;
 }
@@ -580,7 +583,7 @@ static void showDeviceStatus() {
   if (emmc) snprintf(di.lines[3], 36, "eMMC %.1f of %.1f GB free", free, total);
   else snprintf(di.lines[3], 36, "eMMC: not mounted");
   snprintf(di.lines[4], 36, "chip %.0f C, %s", temperatureRead(), imu.present() ? "IMU ok" : "no IMU");
-  snprintf(di.lines[5], 36, "voice %s", voice.on() ? "on" : "off");
+  snprintf(di.lines[5], 36, "vol %u%%, voice %s", (unsigned)settings.volume, voice.on() ? "on" : "off");
   memes.stop();
   ui.wake();
   ui.invalidate();
@@ -589,14 +592,69 @@ static void showDeviceStatus() {
   sound.play(blip, 5);
 }
 
+// ---------- talking to Claude (Talk.h, tools/voice-bridge) ----------
+// Push-to-talk by the button is the only way to answer a permission prompt: whoever answers is at the cube.
+// The wake word ("Hi ESP", "ask Claude") and the console / web page start a question to Claude, never an answer.
+static bool talkPushToTalk() {
+  if (!talk.ready() || !talk.bridgeUp(millis()) || talk.busy()) return false;
+  const ClaudeLink::Session *a = claude.askable(millis());
+  if (!a && !talk.open(millis())) return false;
+  sound.stop();
+  if (!talk.start(a ? a->ask : "", false, millis())) return false;
+  claude.acknowledge(millis());  // no reminders into the microphone
+  pttHeld = true;
+  memes.stop();
+  sound.note(1568, 60);  // "speak now"
+  Serial.printf("talk: push-to-talk%s%s\r\n", a ? ", answering " : "", a ? a->ask : "");
+  return true;
+}
+static bool talkStart(Print &out) {
+  demoStop("talk");
+  touch();
+  memes.stop();
+  if (!talk.start("", true, millis())) { out.printf("talk: %s\r\n", talk.replyText()); sound.click(); return false; }
+  sound.note(1568, 60);
+  out.print("talk: listening, speak now (stops after a pause)\r\n");
+  return true;
+}
+static void renderTalk(uint32_t now) {
+  bool ru = settings.russian;
+  const ClaudeLink::Session *a = claude.askable(now);
+  const char *title = "", *body = "", *hint = "";
+  int ring = 0;
+  String ask;
+  switch (talk.current()) {
+    case Talk::LISTENING:
+      ring = 0;
+      title = ru ? "Слушаю" : "Listening";
+      if (talk.answering()[0] && a) { ask = a->note; body = ask.c_str(); hint = ru ? "скажи: да или нет" : "say yes or no"; }
+      else hint = pttHeld ? (ru ? "отпусти - отправить" : "release to send") : (ru ? "говори" : "speak");
+      break;
+    case Talk::THINKING: ring = 1; title = ru ? "Думаю..." : "Thinking..."; body = talk.heardText()[0] ? talk.heardText() : talk.replyText(); break;
+    case Talk::SPEAKING: ring = 2; title = ru ? "Claude" : "Claude"; body = talk.replyText(); hint = ru ? "кнопка - стоп" : "press = stop"; break;
+    case Talk::FAILED: ring = 4; title = ru ? "Не вышло" : "Failed"; body = talk.replyText(); break;
+    default:
+      ring = 3;
+      title = !strcmp(talk.decision(), "allow") ? (ru ? "Разрешено" : "Allowed") : !strcmp(talk.decision(), "deny") ? (ru ? "Отклонено" : "Denied") : "Claude";
+      body = talk.replyText();
+      hint = ru ? "держи кнопку - ответить" : "hold the button to reply";
+      break;
+  }
+  ui.showTalk(ring, title, body, hint, talk.micLevel(), now);
+}
+
 // ---------- button (IO38) ----------
 //   short press : close the device screen / "I saw it" for a waiting Claude session / pause or resume the timer /
 //                 clear a finished timer / cookie or close on the pet screen / open the pet - whichever applies first
 //   long press  : device status screen (hold for 0.7 s)
+//                 push-to-talk instead (beep, speak, release) while a NEEDS YOU prompt can be answered by voice or right
+//                 after Claude has answered aloud (Talk.h); a short press then stops / closes the conversation
 static void buttonShort() {
   if (introOn) { introEnd(settings.demoAfterIntro); sound.click(); return; }  // skip the song
   if (demo.active()) { demoStop("button"); sound.click(); return; }
   touch();
+  if (talk.busy()) { talk.cancel(); ui.invalidate(); sound.click(); return; }
+  if (talk.open(millis())) { talk.close(); ui.invalidate(); sound.click(); return; }
   if (deviceShown) { deviceShown = 0; ui.invalidate(); sound.click(); return; }
   if (claude.count(ClaudeLink::WAITING)) { claude.acknowledge(millis()); sound.click(); return; }  // stop the reminders
   if (pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED) {
@@ -624,6 +682,7 @@ static void pollButton() {
     uint32_t held = now - since;
     since = now;
     if (down) longDone = false;
+    else if (pttHeld) { pttHeld = false; talk.release(); }
     else if (!longDone && held < 700) buttonShort();
   }
   if (down && was && !longDone && now - since >= 700) {
@@ -631,6 +690,7 @@ static void pollButton() {
     if (introOn) return;  // the intro only knows a short press (skip)
     demoStop("button");
     touch();
+    if (talkPushToTalk()) return;
     showDeviceStatus();
   }
 }
@@ -668,6 +728,8 @@ static void render() {
   }
   // Claude Code: a session that needs the user, failed or has just finished takes the screen even from a
   // running timer (the timer keeps counting); a working session replaces only the idle weather screen.
+  if (talk.showing(millis())) { renderTalk(millis()); return; }
+  if (ui.current() == Ui::TALK) ui.invalidate();
   const ClaudeLink::Session *cs = claude.top(millis());
   bool timerOn = pomo.state() == Pomodoro::RUNNING || pomo.state() == Pomodoro::PAUSED;
   bool urgent = cs && (cs->state == ClaudeLink::WAITING || cs->state == ClaudeLink::ERROR ||
@@ -829,6 +891,8 @@ static void help(Print &out) {
     "  claude [clear|token <t>]    Claude Code sessions seen through the hooks / forget them / set the token\r\n"
     "  claude ignore a,b           projects (folder names) that are never shown; empty list = show all\r\n"
     "  claude alias a=Name,b=Other show a project under another name\r\n"
+    "  talk [stop|status]          ask Claude by voice through the PC bridge (stops after a pause)\r\n"
+    "  rec [seconds]               record the mic for that long (default 6) and save it on the PC as a WAV (bridge)\r\n"
     "  dice                        roll the dice (same as rolling or tossing the cube)\r\n"
     "  tune [name value]           gesture thresholds: shake_g, shake_hits, roll_faces, roll_window, toss_ms\r\n"
     "  8ball | lang ru|en          ask the Magic 8 Ball (same as shaking) / language of its answers\r\n"
@@ -935,6 +999,18 @@ static void handleLine(String line, Print &out) {
     out.print("device status on the screen for 15 s (same as a long press of the button)\r\n");
   } else if (cmd == "bootlog") {
     bootLogPrint(out);
+  } else if (cmd == "rec") {
+    int secs = arg.length() ? arg.toInt() : 6;
+    memes.stop();
+    if (talk.record(secs, millis())) { sound.note(1568, 60); out.printf("rec: recording %d s, speak now\r\n", secs); }
+    else out.printf("rec: %s\r\n", talk.replyText());
+  } else if (cmd == "talk") {
+    if (arg == "stop") { talk.cancel(); talk.close(); ui.invalidate(); out.print("talk: stopped\r\n"); }
+    else if (arg == "status") {
+      static const char *st[] = {"idle", "listening", "thinking", "speaking", "failed"};
+      out.printf("talk: %s, %lu turns, bridge %s\r\n  heard: %s\r\n  reply: %s\r\n", st[talk.current()], (unsigned long)talk.count(),
+                 talk.bridgeUp(millis()) ? talk.bridgeUrl().c_str() : "not seen", talk.heardText(), talk.replyText());
+    } else talkStart(out);
   } else if (cmd == "claude") {
     if (arg == "clear") claude.clear();
     else if (arg.startsWith("token ") && arg.length() > 9) { settings.claudeToken = arg.substring(6); settings.claudeToken.trim(); settings.save(); }
@@ -973,6 +1049,7 @@ static void handleLine(String line, Print &out) {
     out.print("asked the ball\r\n");
   } else if (cmd == "lang" && (arg == "ru" || arg == "en")) {
     settings.russian = arg == "ru";
+    talk.ru = settings.russian;
     settings.save();
     out.printf("8 ball answers: %s\r\n", settings.russian ? "Russian" : "English");
   } else if (cmd == "calibrate") {
@@ -1090,6 +1167,7 @@ static void voiceCommand(int id) {
     case VoiceCmd::DICE: rollDice(); break;
     case VoiceCmd::BALL: eightBall(); break;
     case VoiceCmd::MEME: if (!meme("voice_meme") && !meme("timer_peek", true)) sound.click(); break;
+    case VoiceCmd::TALK: talkStart(Serial); break;
     default: break;
   }
 }
@@ -1125,6 +1203,7 @@ static void claudeSignal(ClaudeLink::Signal sig) {
   if (introOn) return;  // the session is still recorded; nothing interrupts the song
   if (sig != ClaudeLink::SIG_REMIND) demoStop("claude");
   if (focus.dndOn()) return;  // do not disturb: the screen shows it later, no sound now
+  if (talk.busy() && sig == ClaudeLink::SIG_REMIND) return;  // nothing beeps into the microphone
   if (orient.face() != FACE_DOWN) ui.wake();
   static const Sound::Note needYou[] = {{988, 110}, {0, 50}, {988, 110}, {0, 50}, {1319, 260}};
   static const Sound::Note nudge[] = {{988, 90}, {1319, 160}};
@@ -1138,9 +1217,36 @@ static void claudeSignal(ClaudeLink::Signal sig) {
     default: break;
   }
 }
-static int webClaude(const String &body, const String &token, const String &project) {
+static int webClaude(const String &body, const String &token, const String &project, IPAddress from) {
   if (token != settings.claudeToken) return 401;
-  claudeSignal(claude.handle(body, millis(), project));
+  char event[24] = "";
+  ClaudeLink::jsonStr(body, "hook_event_name", event, sizeof event);
+  if (!strcmp(event, "CubitchHello")) {  // the voice bridge: its port; the address is where the request came from
+    char port[8] = "8765", ver[16] = "";
+    ClaudeLink::jsonStr(body, "port", port, sizeof port);
+    ClaudeLink::jsonStr(body, "version", ver, sizeof ver);
+    bool first = !talk.bridgeUp(millis());
+    talk.hello(from, atoi(port), ver, millis());
+    if (first) Serial.printf("talk: voice bridge at %s\r\n", talk.bridgeUrl().c_str());
+    return 200;
+  }
+  if (!strcmp(event, "CubitchSay")) {  // the bridge speaks on its own: tools/voice-bridge --say / --ask (works without a microphone)
+    char audio[96] = "", text[160] = "";
+    ClaudeLink::jsonStr(body, "audio", audio, sizeof audio);
+    ClaudeLink::jsonStr(body, "text", text, sizeof text);
+    demoStop("talk");
+    memes.stop();
+    ui.wake();
+    return talk.play(audio, text, millis()) ? 200 : 409;
+  }
+  ClaudeLink::Signal sig = claude.handle(body, millis(), project);
+  claudeSignal(sig);
+  if (!strcmp(event, "CubitchAsk") && !focus.dndOn() && !introOn) {  // read the question out after the NEEDS YOU sound
+    char audio[96] = "", summary[96] = "";
+    ClaudeLink::jsonStr(body, "audio", audio, sizeof audio);
+    ClaudeLink::jsonStr(body, "summary", summary, sizeof summary);
+    if (audio[0] && orient.face() != FACE_DOWN) talk.play(audio, summary, millis());
+  }
   return 200;
 }
 static void printClaude(Print &out) {
@@ -1150,8 +1256,9 @@ static void printClaude(Print &out) {
              settings.claudeAlias.length() ? settings.claudeAlias.c_str() : "-");
   for (const ClaudeLink::Session &s : claude.sessions)
     if (s.used)
-      out.printf("  %-10s %-24s %-8s %-14s %lus  %s\r\n", s.id, s.project, ClaudeLink::stateName(s.state), s.tool,
-                 (unsigned long)((millis() - s.since) / 1000), s.note);
+      out.printf("  %-10s %-24s %-8s %-14s %lus  %s%s%s\r\n", s.id, s.project, ClaudeLink::stateName(s.state), s.tool,
+                 (unsigned long)((millis() - s.since) / 1000), s.note, s.ask[0] ? "  [voice: " : "", s.ask[0] ? s.ask : "");
+  out.printf("  voice bridge: %s\r\n", talk.bridgeUp(millis()) ? (talk.bridgeUrl() + " v" + talk.version()).c_str() : "not seen (start tools/voice-bridge)");
 }
 
 // ---------- web hooks ----------
@@ -1280,6 +1387,8 @@ void setup() {
   sound.phrases = settings.phrases;
   weather.begin();
   voiceStart();
+  talk.ru = settings.russian;
+  talk.begin(sound, [](bool take) { if (take) voice.pause(); else voice.resume(); });
 
   uint32_t t = millis();
   while (!Serial && millis() - t < 1500) delay(10);
@@ -1359,7 +1468,7 @@ void loop() {
       t = millis();
       lastRun.uptime = millis() / 1000;
       lastRun.minHeap = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-      const char *doing = memes.playing() ? "meme" : ballActive ? "8 ball" : calStep ? "calibration" : voice.isListening() ? "voice command" :
+      const char *doing = memes.playing() ? "meme" : ballActive ? "8 ball" : calStep ? "calibration" : talk.busy() ? "talk" : voice.isListening() ? "voice command" :
                           claude.top(millis()) ? "claude screen" : pomo.state() == Pomodoro::RUNNING ? "timer" : "idle";
       strlcpy(lastRun.doing, doing, sizeof lastRun.doing);
       if (!stamped && weather.timeValid() && weather.get().valid) {  // clock and time zone are known after the first weather reply

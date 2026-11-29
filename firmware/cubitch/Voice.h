@@ -10,7 +10,7 @@
 #include "Config.h"
 
 namespace VoiceCmd {
-enum : int { START_25, START_5, START_15, START_45, STOP, PAUSE, RESUME, WEATHER, LOUDER, QUIETER, BRIGHTER, DARKER, MEME, DICE, BALL, COUNT };
+enum : int { START_25, START_5, START_15, START_45, STOP, PAUSE, RESUME, WEATHER, LOUDER, QUIETER, BRIGHTER, DARKER, MEME, DICE, BALL, TALK, COUNT };
 }
 
 class Voice {
@@ -38,6 +38,7 @@ class Voice {
       {VoiceCmd::MEME, "show me a meme"}, {VoiceCmd::MEME, "hello monkey"},
       {VoiceCmd::DICE, "roll the dice"}, {VoiceCmd::DICE, "throw the dice"},
       {VoiceCmd::BALL, "magic ball"}, {VoiceCmd::BALL, "ask the ball"},
+      {VoiceCmd::TALK, "ask claude"}, {VoiceCmd::TALK, "talk to claude"}, {VoiceCmd::TALK, "hey claude"},  // Talk.h
     };
     self = this;
     ESP_SR.onEvent(onEvent);
@@ -74,7 +75,7 @@ class Voice {
   }
 
   static const char *commandName(int id) {
-    static const char *n[] = {"start 25", "start 5", "start 15", "start 45", "stop", "pause", "resume", "weather", "louder", "quieter", "brighter", "darker", "meme", "dice", "8 ball"};
+    static const char *n[] = {"start 25", "start 5", "start 15", "start 45", "stop", "pause", "resume", "weather", "louder", "quieter", "brighter", "darker", "meme", "dice", "8 ball", "talk to claude"};
     return id >= 0 && id < VoiceCmd::COUNT ? n[id] : "?";
   }
 
