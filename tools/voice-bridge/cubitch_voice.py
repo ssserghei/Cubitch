@@ -529,6 +529,10 @@ class Bridge:
         path = os.path.join(self.outdir, "in-" + secrets.token_hex(4) + ".wav")
         with open(path, "wb") as f:
             f.write(wav_bytes)
+        try:  # the last recording stays next to the log, for listening to what the cube really heard
+            shutil.copyfile(path, os.path.join(os.path.dirname(self.log_path), "last_input.wav"))
+        except OSError:
+            pass
         try:
             if ask_id:
                 hint = "Да. Нет. Разрешаю. Отклони." if lang == "ru" else "Yes. No. Allow. Deny."
