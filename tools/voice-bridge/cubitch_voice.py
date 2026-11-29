@@ -236,6 +236,23 @@ class Speech:
         except Exception:
             return None
 
+    def preload(self):
+        """Loads Whisper in the background at start, so the first question does not wait for it (or time out)."""
+        def go():
+            try:
+                with self._lock:
+                    if self._whisper is None:
+                        from faster_whisper import WhisperModel
+                        dev = self.conf["stt_device"]
+                        print(f"loading Whisper '{self.conf['stt_model']}' on {dev}...", flush=True)
+                        self._whisper = WhisperModel(self.conf["stt_model"], device=dev, compute_type="int8" if dev == "cpu" else "float16")
+                        print("Whisper ready", flush=True)
+            except ImportError:
+                print("Whisper not installed (pip install faster-whisper): speaking works, listening does not", flush=True)
+            except Exception as e:
+                print(f"Whisper: {e}", flush=True)
+        threading.Thread(target=go, daemon=True).start()
+
     def transcribe(self, wav_path, hint=""):
         import numpy as np
         with wave.open(wav_path, "rb") as w:
@@ -668,6 +685,7 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0", int(conf["port"])), make_handler(bridge))
     stop = threading.Event()
     threading.Thread(target=heartbeat, args=(bridge, stop), daemon=True).start()
+    bridge.speech.preload()
     print(f"Cubitch voice bridge {VERSION} on port {conf['port']}, Claude via {conf['backend']}, speech {conf['tts']}, "
           f"Whisper {conf['stt_model']}. Ctrl+C stops.", flush=True)
     try:
