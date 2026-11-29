@@ -43,6 +43,7 @@ All modules are header-only classes next to `cubitch.ino`; only the sketch knows
 | `Focus.h` | timer kinds (focus / break / long break after N), task, break reminders, screen-down DND, Slack / Telegram / webhook posts from a task (NVS "focus") | HTTPClient |
 | `Pet.h` | tamagotchi: state in NVS "pet", hunger / joy / experience, moods, hats; `PetArt::draw` uses plain GFX primitives | – |
 | `FocusPage.h` | `/focus` page and `/api/focus` JSON, hooked into `Web` through `web.extra` | WebServer |
+| `Talk.h` | talking to Claude: push-to-talk recording into PSRAM, upload to the PC voice bridge, reply download and playback, in a task of its own | HTTPClient, Sound |
 | `cubitch.ino` | the app: wiring events to modules, serial console | all |
 
 ```
@@ -60,6 +61,7 @@ All modules are header-only classes next to `cubitch.ino`; only the sketch knows
 | Arduino `loop` | 1 | console, IMU poll (20 Hz), button, timer, meme frames, rendering (10 Hz), HTTP server |
 | `sound` | 1 | synthesises queued notes, writes I2S |
 | `weather` | 0 | Wi-Fi connection, HTTP fetch, NTP |
+| `talk` | 0 | recording, upload to the voice bridge, reply download (`Talk.h`) |
 
 The loop never blocks longer than one meme frame (~30 ms) or one HTTP request.
 
@@ -205,6 +207,43 @@ buffers on demand; about 75 KB of internal RAM stays free. Flash: see the partit
 Limits: English commands and a fixed wake phrase only; changing either means building models with ESP-IDF.
 Recognition quality with the real microphone is not measured yet. Next: a cloud assistant as a separate module.
 
+## Talking to Claude
+
+The cube is a voice front end for Claude; everything heavy runs on the PC in `tools/voice-bridge/cubitch_voice.py`
+(Whisper for speech, Claude Code `claude -p` or the Claude API, edge / SAPI / Piper for the voice).
+
+```
+ button held / "Hi ESP" + "ask Claude" / console "talk"
+   └► Talk task: voice.pause(), read the I2S RX (left slot = INMP441) into PSRAM, 16 kHz 16-bit mono, max 15 s
+        └► POST <bridge>/talk[?ask=<id>]  (WAV, X-Cubitch-Token)  ──►  {heard, reply, audio, decision}
+             └► GET <bridge><audio> ──► /emmc/sounds/_talk/reply.wav ──► Sound::phrase()  (same queue as the melodies)
+```
+
+The bridge announces itself every minute with `{"hook_event_name":"CubitchHello","port":"8765"}` on `POST /api/claude`
+(same token); the cube takes the sender's address, so there is nothing to configure on the cube.
+Without the bridge seen in the last 3 minutes nothing changes: the long press opens the device screen as before.
+
+**Button.** Short press and long press keep their meaning, with two exceptions where the long press (0.7 s) becomes
+push-to-talk (beep, speak, release): a NEEDS YOU prompt that the bridge offered for a voice answer is on the screen,
+or Claude has just answered aloud (25 s). While a talk is going on a short press stops it, after it a short press
+closes the conversation. The wake word path stops recording by itself after ~1.2 s of quiet.
+
+**Permission prompts.** `cubitch_permission.py` is a synchronous PermissionRequest hook. It hands the request to the
+bridge on 127.0.0.1, which checks it (tool in `voice_tools`, no risky command or file, nobody at the keyboard),
+speaks the question to a WAV and sends `CubitchAsk {session_id, ask_id, summary, audio}` to the cube. `ClaudeLink`
+keeps `ask_id` with the session (shown as NEEDS YOU with the summary), the app plays the question after the NEEDS YOU
+sound. A push-to-talk recording on that screen goes up with `ask=<id>`; the bridge transcribes it, `parse_answer()`
+decides (any "no" wins, "yes" only in a short plain answer, otherwise ask again), the hook prints
+`{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}` (or deny), and
+`CubitchAskDone` clears the prompt on the cube. No decision within `ask_wait` = the hook prints nothing and Claude
+Code shows its usual dialog. Only push-to-talk answers prompts, never the wake word: the person answering is at the
+cube. The rules and their reasons: `tools/voice-bridge/README.md`.
+
+Screen (`Ui::showTalk`): status word on top (Слушаю / Думаю / Claude / Разрешено / Отклонено), up to six wrapped
+lines (the question being answered, what was heard, the reply), a hint at the bottom; the ring shows the mic level
+while listening, a running arc while waiting for Claude, a slow pulse while speaking. Memes and phrases are held back
+during a talk, and the Claude reminders do not beep into the microphone.
+
 ## New Year intro and demo mode
 
 The cube is a present. On the first power-ons (`settings.xmasLeft`, 3 by default) it skips the boot meme and plays
@@ -266,8 +305,8 @@ The access point closes once the cube is on the home network. There is no authen
    New module `Voice.h` feeding the same events as the console: "start timer", "stop", "pause", "weather",
    "twenty five minutes". Limits: English commands only, stock wake words ("Hi ESP", "Alexa", "Jarvis"…).
    `Sound` gives up the I2S RX channel to ESP_SR.
-4. **Cloud assistant (optional)**: push-to-talk through the button, audio to a speech API, reply spoken through
-   the speaker. Separate module, API key in `Secrets.h`; needed for Russian or free-form questions.
+4. ~~Cloud assistant~~ (prototype: `Talk.h` + `tools/voice-bridge`, see "Talking to Claude"). Next: streaming the
+   reply as it is spoken, a Russian wake word.
 5. ~~Sound clips~~ (done: voice phrases per event, see above), OTA updates. (Statistics of finished timers: done, `Stats.h`.)
 
 ## Not verified yet

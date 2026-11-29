@@ -1,0 +1,7 @@
+faster-whisper>=1.0
+numpy
+edge-tts>=6.1
+imageio-ffmpeg
+# optional:
+# pyttsx3      # tts=sapi (Windows voices, offline)
+# anthropic    # backend=api

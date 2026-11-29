@@ -78,7 +78,9 @@ An event with phrases speaks a random one instead of its melody; events without 
 <div class=mut style="margin-top:8px">Hooks for Claude Code settings (this cube, with its token). Paste into <code>~/.claude/settings.json</code> or a project's <code>.claude/settings.local.json</code>:</div>
 <textarea id=chook rows=6 readonly style="width:100%;margin-top:6px;font:12px/1.35 ui-monospace,monospace;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
 <div class=row style="margin-top:6px"><button onclick="navigator.clipboard&&navigator.clipboard.writeText($('chook').value);$('chook').select()">Select for copying</button>
-<button onclick="cmd('claude clear')">Forget sessions</button></div></section>
+<button onclick="cmd('claude clear')">Forget sessions</button></div>
+<div class=row style="margin-top:8px"><button onclick="cmd('talk')">Talk to Claude</button><button onclick="cmd('talk stop')">Stop</button>
+<span class=mut>voice bridge on the PC: <code>tools/voice-bridge</code>; on the cube hold the button after a reply or on NEEDS YOU</span></div></section>
 <section><h2>Magic 8 Ball</h2><div class=row>Shake the cube to ask. Language <select id=lng onchange="ballLang(this.value)"><option value=ru>Русский<option value=en>English</select>
 <button onclick="cmd('8ball')">Shake now</button><button onclick="cmd('dice')">Roll the dice</button></div>
 <textarea id=ball rows=8 style="width:100%;margin-top:8px;font:13px/1.4 system-ui;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
@@ -204,7 +206,8 @@ class Web {
   String (*ballGet)() = nullptr;                                // Magic 8 Ball answers of the current language
   bool (*ballSet)(const String &text) = nullptr;
   // Claude Code hook event. Returns an HTTP status: 200, or 401 when the token is wrong.
-  int (*claude)(const String &body, const String &token, const String &project) = nullptr;
+  // 'from' = the sender's address (the voice bridge announces itself this way).
+  int (*claude)(const String &body, const String &token, const String &project, IPAddress from) = nullptr;
   const uint16_t *(*frame)() = nullptr;                         // UI frame buffer for /screen.bmp
   void (*soundStop)() = nullptr;                                 // stops a phrase before its file is replaced or deleted
   void (*extra)(WebServer &) = nullptr;                         // more routes (FocusPage.h)
@@ -259,7 +262,7 @@ class Web {
     server.on("/api/claude", HTTP_POST, [this] {
       String token = server.hasHeader("X-Cubitch-Token") ? server.header("X-Cubitch-Token") : server.arg("token");
       String project = server.hasHeader("X-Cubitch-Project") ? server.header("X-Cubitch-Project") : server.arg("project");
-      int rc = claude ? claude(server.arg("plain"), token, project) : 404;
+      int rc = claude ? claude(server.arg("plain"), token, project, server.client().remoteIP()) : 404;
       server.send(rc, "text/plain", rc == 200 ? "ok\n" : rc == 401 ? "wrong token\n" : "not available\n");
     });
     server.on("/api/8ball", HTTP_GET, [this] { server.send(200, "text/plain; charset=utf-8", ballGet ? ballGet() : ""); });

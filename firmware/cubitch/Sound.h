@@ -40,6 +40,7 @@ class Sound {
     rx16 = on;
     return i2s.configureRX(Cfg::AUDIO_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO, on ? I2S_RX_TRANSFORM_32_TO_16 : I2S_RX_TRANSFORM_NONE);
   }
+  bool rx16Mode() const { return rx16; }
   void setVolume(uint8_t pct) { volume = pct > 100 ? 100 : pct; }
 
   void note(uint16_t hz, uint16_t ms) {

@@ -12,3 +12,5 @@ __pycache__/
 tools/claude-hooks/cubitch-hook.conf
 .claude/settings.local.json
 .claude/
+tools/voice-bridge/voice-bridge.conf
+tools/voice-bridge/voice-bridge.log

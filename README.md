@@ -180,6 +180,13 @@ watcher meme), `timer_done`, `timer_remind` (the repeats every 10 s for a minute
 `sounds` / `say <event> [file]` / `unsay <event> <file>` manage them; `phrases off` on the console brings the
 melodies back. Clips are 32 KB per second, so length is not a concern.
 
+### Talk to Claude, answer NEEDS YOU by voice
+
+Run the voice bridge on the PC (`tools/voice-bridge`, [setup](tools/voice-bridge/README.md)). Then "Hi ESP",
+"ask Claude" and a question, and the cube answers aloud; hold the button after the reply to go on. On a NEEDS YOU
+screen the cube reads the request out: hold the button, say "да" or "нет", release. Risky commands are never offered
+for a voice answer, and without an answer the usual dialog appears on the PC.
+
 ## New Year intro and demo mode
 
 `xmas` plays the New Year intro (a tree with a greeting); `xmas left <n>` plays it on the next n power-ons,
@@ -193,6 +200,7 @@ intro. Previews: `tools/xmas_preview`.
 |---|---|
 | `firmware/cubitch/` | **The main firmware** |
 | `tools/claude-hooks/` | Claude Code hook scripts (PowerShell, sh), `install.py`, example settings |
+| `tools/voice-bridge/` | Voice bridge on the PC: Whisper, Claude, speech; permission prompts answered by voice |
 | `tools/cubitch_tool.py` | Converts video / GIF to `.cba` and audio to phrase WAVs, uploads them over Wi-Fi |
 | `tools/gen_font.py` | Generates the Latin + Cyrillic screen fonts (`firmware/cubitch/FontU.h`) |
 | `enclosure/` | Rounded-cube case: FreeCAD model, STL, renders |
