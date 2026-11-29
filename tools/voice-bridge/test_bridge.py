@@ -125,6 +125,15 @@ class TestEndToEnd(unittest.TestCase):
         t.start()
         return t
 
+    def test_say_on_cube(self):
+        self.events.clear()
+        req = urllib.request.Request(self.base + "/say", data=json.dumps({"ask": "привет"}).encode(), method="POST")
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
+            res = json.loads(r.read())
+        self.assertTrue(res["ok"])
+        self.assertEqual(self.events[-1]["hook_event_name"], "CubitchSay")
+        self.assertEqual(self.events[-1]["text"], "Ответ на: привет")
+
     def test_wrong_token(self):
         self.assertEqual(self.post("/talk", b"RIFF", token="nope")[0], 401)
 

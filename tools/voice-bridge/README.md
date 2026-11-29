@@ -25,6 +25,8 @@ python tools/voice-bridge/cubitch_voice.py             # leave it running
 python tools/claude-hooks/install.py --voice           # only for answering permission prompts by voice
 ```
 
+* No microphone yet? `--say "Привет"` makes the running bridge speak on the cube, `--ask "Как дела?"` asks Claude
+  first and speaks the reply: the whole output path (Claude, TTS, download, playback, screen) without recording.
 * The cube's address and token come from `tools/claude-hooks/cubitch-hook.conf` (the one the status hooks use).
   Other settings: copy `voice-bridge.conf.example` to `voice-bridge.conf`.
 * Windows asks whether Python may accept connections on private networks: allow it (the cube connects to port 8765).

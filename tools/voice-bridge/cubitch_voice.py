@@ -6,6 +6,8 @@ locally), asks Claude, turns the reply into speech and hands the cube a WAV to p
 
     python tools/voice-bridge/cubitch_voice.py            # run the bridge (leave it running)
     python tools/voice-bridge/cubitch_voice.py --check    # test the microphone-free parts: TTS, Claude, the cube
+    python tools/voice-bridge/cubitch_voice.py --say "Привет"           # the running bridge speaks on the cube
+    python tools/voice-bridge/cubitch_voice.py --ask "Как дела?"        # ... asks Claude first, speaks the reply
 
 Settings: voice-bridge.conf next to this file (see voice-bridge.conf.example). The cube's address and token are taken
 from tools/claude-hooks/cubitch-hook.conf when they are not set here.
@@ -15,6 +17,8 @@ Endpoints (port 8765 by default):
                                 With ask: the spoken answer to a permission prompt ("да" / "нет").
   GET  /audio/<name>.wav        the reply as 16 kHz mono WAV (X-Cubitch-Token)
   POST /permission              from cubitch_permission.py on this PC only (127.0.0.1): waits for the voice answer
+  POST /say                     from this PC only: {"text": ...} speaks it on the cube, {"ask": ...} asks Claude and speaks
+                                the reply (tests the sound path without a microphone; see --say / --ask)
   GET  /health                  "ok"
 
 Permission prompts by voice: see README.md next to this file for the safety rules.
@@ -478,6 +482,21 @@ class Bridge:
                 self.asks.pop(ask.id, None)
             self.post_cube({"hook_event_name": "CubitchAskDone", "session_id": hook.get("session_id", "?"), "ask_id": ask.id})
 
+    # --- speak on the cube without a recording (the sound path without a microphone)
+    def say_on_cube(self, text="", question="", lang=None):
+        lang = lang or ("en" if self.conf["language"] == "en" else "ru")
+        if question:
+            try:
+                text = self.claude.ask(question, lang) or "..."
+            except Exception as e:
+                text = SAY[lang]["error"].format(str(e)[:120])
+            self.log(event="say-ask", heard=question, reply=text)
+        audio = self.speech.say(text, lang)
+        if not audio:
+            return {"ok": False, "error": "speech synthesis failed", "text": text}
+        ok = self.post_cube({"hook_event_name": "CubitchSay", "audio": f"/audio/{audio}", "text": text})
+        return {"ok": ok, "text": text, "audio": f"/audio/{audio}", "error": "" if ok else "cube refused or not reachable (busy, face down, or no hello yet)"}
+
     # --- a recording from the cube
     def talk(self, wav_bytes, ask_id="", lang="ru"):
         lang = lang if lang in SAY else "ru"
@@ -570,6 +589,11 @@ def make_handler(bridge):
                     if not self.authorised():
                         return
                     return self.reply(200, bridge.talk(self.body(), q.get("ask", [""])[0], q.get("lang", ["ru"])[0]))
+                if url.path == "/say":
+                    if self.client_address[0] not in ("127.0.0.1", "::1"):
+                        return self.reply(403, {"error": "local only"})
+                    d = json.loads(self.body() or b"{}")
+                    return self.reply(200, bridge.say_on_cube(d.get("text", ""), d.get("ask", "")))
                 if url.path == "/permission":
                     if self.client_address[0] not in ("127.0.0.1", "::1"):
                         return self.reply(403, {"error": "local only"})
@@ -614,8 +638,20 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--conf", help="settings file (default: voice-bridge.conf next to this script)")
     ap.add_argument("--check", action="store_true", help="check the cube, speech synthesis and Claude, then exit")
+    ap.add_argument("--say", metavar="TEXT", help="the running bridge speaks TEXT on the cube")
+    ap.add_argument("--ask", metavar="QUESTION", help="the running bridge asks Claude and speaks the reply on the cube")
     a = ap.parse_args()
     conf = load_conf(a.conf)
+    if a.say or a.ask:
+        req = urllib.request.Request(f"http://127.0.0.1:{conf['port']}/say", method="POST", headers={"Content-Type": "application/json"},
+                                     data=json.dumps({"text": a.say or "", "ask": a.ask or ""}).encode("utf-8"))
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=240) as r:
+                res = json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            sys.exit(f"bridge not running on port {conf['port']}? ({e})")
+        print(("ok: " if res.get("ok") else "FAILED: " + res.get("error", "") + "\n  text: ") + res.get("text", ""))
+        return
     if a.check:
         return check(conf)
     if not conf["token"]:

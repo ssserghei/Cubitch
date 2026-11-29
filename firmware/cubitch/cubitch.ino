@@ -1224,6 +1224,15 @@ static int webClaude(const String &body, const String &token, const String &proj
     if (first) Serial.printf("talk: voice bridge at %s\r\n", talk.bridgeUrl().c_str());
     return 200;
   }
+  if (!strcmp(event, "CubitchSay")) {  // the bridge speaks on its own: tools/voice-bridge --say / --ask (works without a microphone)
+    char audio[96] = "", text[160] = "";
+    ClaudeLink::jsonStr(body, "audio", audio, sizeof audio);
+    ClaudeLink::jsonStr(body, "text", text, sizeof text);
+    demoStop("talk");
+    memes.stop();
+    ui.wake();
+    return talk.play(audio, text, millis()) ? 200 : 409;
+  }
   ClaudeLink::Signal sig = claude.handle(body, millis(), project);
   claudeSignal(sig);
   if (!strcmp(event, "CubitchAsk") && !focus.dndOn() && !introOn) {  // read the question out after the NEEDS YOU sound
