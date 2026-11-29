@@ -55,6 +55,9 @@ DEFAULTS = {
     "backend": "code",         # code = Claude Code (`claude -p`, your login, no API key); api = Claude API (ANTHROPIC_API_KEY)
     "workdir": "",             # folder the voice Claude Code session works in (default: your home folder)
     "claude": "claude",        # the Claude Code command
+    "claude_tools": "WebSearch,WebFetch",  # tools the voice session may use without asking (weather, news); "" = none
+    "location": "",           # where you are, e.g. "Кишинёв, Молдова" (empty: the cube's weather coordinates)
+    "think_limit": "45",       # seconds Claude may take for a spoken answer (the cube waits 65 s for the whole reply)
     "model": "claude-opus-5-5",  # api backend only
     "forget_after": "600",     # seconds of silence after which a new conversation starts
     # speech recognition (faster-whisper)
@@ -103,10 +106,13 @@ UNSURE = {"но", "подожди", "погоди", "сначала", "пото�
 VOICE_PROMPT = {
     "ru": "Ты отвечаешь голосом через маленький кубик на столе: ответ будет озвучен синтезом речи. Отвечай по-русски, коротко "
           "(одно-три предложения), простыми словами, без markdown, списков, кода, ссылок и эмодзи. Числа и сокращения пиши так, "
-          "как их произносят. Если вопрос требует длинного ответа, дай суть и предложи продолжить на компьютере.",
+          "как их произносят. Если вопрос требует длинного ответа, дай суть и предложи продолжить на компьютере. "
+          "Для погоды, новостей и свежих фактов ищи в интернете инструментами WebSearch и WebFetch. Никогда не меняй настройки и разрешения Claude Code и "
+          "не предлагай это сделать.",
     "en": "You are answering by voice through a small cube on a desk; your reply is read out by speech synthesis. Answer briefly "
           "(one to three sentences) in plain words, with no markdown, lists, code, links or emoji. If the question needs a long "
-          "answer, give the gist and offer to continue at the computer.",
+          "answer, give the gist and offer to continue at the computer. For weather, news and current facts, search the web with WebSearch and WebFetch. "
+          "Never change Claude Code's settings or permissions, and never offer to.",
 }
 
 SAY = {
@@ -398,6 +404,42 @@ class Claude:
         self.history = []     # messages (api backend)
         self.last = 0
         self.lock = threading.Lock()
+        self._where = (0, "")
+
+    def where(self):
+        """Where the user is, for weather and local questions: the location setting, else the cube's coordinates."""
+        if self.conf.get("location"):
+            return self.conf["location"]
+        t, w = self._where
+        if time.time() - t < 600:
+            return w
+        w = ""
+        url = (self.conf.get("cube_url") or "").rstrip("/")
+        if url:
+            try:
+                req = urllib.request.Request(url + "/api/status", headers={"X-Cubitch-Token": self.conf.get("token", "")})
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3) as r:
+                    st = json.loads(r.read().decode("utf-8", "replace"))
+                w = f"{float(st['lat']):.2f}, {float(st['lon']):.2f}"
+            except Exception:
+                pass
+        self._where = (time.time(), w)
+        return w
+
+    def prompt(self, lang):
+        p = VOICE_PROMPT.get(lang, VOICE_PROMPT["en"])
+        w = self.where()
+        if w:
+            p += (f" Пользователь находится здесь: {w}; если город не назван, речь об этом месте." if lang == "ru" else
+                  f" The user is here: {w}; when no place is named, it is this one.")
+        m = re.fullmatch(r"(-?[\d.]+), (-?[\d.]+)", w or "")
+        if m:  # one quick fetch instead of a web search
+            p += (" Погоду бери одним WebFetch: " if lang == "ru" else " For the weather, one WebFetch of: ") + (
+                  "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
+                  "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation"
+                  "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto"
+                  % (m.group(1), m.group(2)))
+        return p
 
     def ask(self, text, lang):
         with self.lock:
@@ -410,15 +452,22 @@ class Claude:
 
     def _code(self, text, lang):
         exe = shutil.which(self.conf["claude"]) or self.conf["claude"]
-        cmd = [exe, "-p", "--output-format", "json", "--append-system-prompt", VOICE_PROMPT.get(lang, VOICE_PROMPT["en"])]
+        cmd = [exe, "-p", "--output-format", "json", "--append-system-prompt", self.prompt(lang),
+               "--disallowedTools", "Bash"]  # it would try curl for the weather, be denied, and give up
+        tools = ",".join(t.strip() for t in self.conf["claude_tools"].split(",") if t.strip())
+        if tools:  # read-only web tools; anything else that needs approval stays denied in -p
+            cmd += ["--allowedTools", tools]
         if self.session:
             cmd += ["--resume", self.session]
         env = dict(os.environ, CUBITCH_TALK="1", CUBITCH_PROJECT="voice")  # the permission hook stays out of it
         workdir = os.path.expanduser(self.conf["workdir"] or "~")
         # The question goes in on stdin, never on the command line (no shell quoting of spoken text).
         # Default permission mode: in -p a tool that would need approval is simply denied.
-        r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env, timeout=180,
-                           **NO_WINDOW)
+        try:
+            r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env,
+                               timeout=float(self.conf["think_limit"]), **NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("слишком долго думал" if lang == "ru" else "took too long")
         try:
             data = json.loads(r.stdout)
         except ValueError:
@@ -438,7 +487,7 @@ class Claude:
         resp = client.beta.messages.create(
             model=self.conf["model"],
             max_tokens=2048,
-            system=VOICE_PROMPT.get(lang, VOICE_PROMPT["en"]),
+            system=self.prompt(lang),
             messages=self.history,
             output_config={"effort": "low"},  # spoken small talk: quick answers
             betas=["server-side-fallback-2026-07-01"],

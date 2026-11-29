@@ -243,7 +243,9 @@ class Talk {
     if (askId[0]) url += String("&ask=") + askId;
     if (fixedMs) url += "&raw=1&ms=" + String(gotMs);
     if (!http.begin(url)) { setError(ru ? "нет связи с мостом" : "bridge unreachable"); return false; }
-    http.setTimeout(90000);  // Claude can think for a while
+    // HTTPClient::setTimeout takes a uint16_t: 90000 wrapped to 24 s and slow answers ended in "bridge said -11"
+    // (read timeout). 65 s is the most it takes; the bridge stops Claude after think_limit (45 s) to fit.
+    http.setTimeout(65000);
     http.addHeader("Content-Type", "audio/wav");
     http.addHeader("X-Cubitch-Token", settings.claudeToken);
     int rc = http.POST((uint8_t *)samples, 44 + n * 2);
