@@ -55,6 +55,8 @@ DEFAULTS = {
     "backend": "code",         # code = Claude Code (`claude -p`, your login, no API key); api = Claude API (ANTHROPIC_API_KEY)
     "workdir": "",             # folder the voice Claude Code session works in (default: your home folder)
     "claude": "claude",        # the Claude Code command
+    "claude_tools": "WebSearch,WebFetch",  # tools the voice session may use without asking (weather, news); "" = none
+    "think_limit": "45",       # seconds Claude may take for a spoken answer (the cube waits 65 s for the whole reply)
     "model": "claude-opus-5-5",  # api backend only
     "forget_after": "600",     # seconds of silence after which a new conversation starts
     # speech recognition (faster-whisper)
@@ -103,10 +105,13 @@ UNSURE = {"но", "подожди", "погоди", "сначала", "пото�
 VOICE_PROMPT = {
     "ru": "Ты отвечаешь голосом через маленький кубик на столе: ответ будет озвучен синтезом речи. Отвечай по-русски, коротко "
           "(одно-три предложения), простыми словами, без markdown, списков, кода, ссылок и эмодзи. Числа и сокращения пиши так, "
-          "как их произносят. Если вопрос требует длинного ответа, дай суть и предложи продолжить на компьютере.",
+          "как их произносят. Если вопрос требует длинного ответа, дай суть и предложи продолжить на компьютере. "
+          "Для погоды, новостей и свежих фактов ищи в интернете. Никогда не меняй настройки и разрешения Claude Code и "
+          "не предлагай это сделать.",
     "en": "You are answering by voice through a small cube on a desk; your reply is read out by speech synthesis. Answer briefly "
           "(one to three sentences) in plain words, with no markdown, lists, code, links or emoji. If the question needs a long "
-          "answer, give the gist and offer to continue at the computer.",
+          "answer, give the gist and offer to continue at the computer. For weather, news and current facts, search the web. "
+          "Never change Claude Code's settings or permissions, and never offer to.",
 }
 
 SAY = {
@@ -411,14 +416,20 @@ class Claude:
     def _code(self, text, lang):
         exe = shutil.which(self.conf["claude"]) or self.conf["claude"]
         cmd = [exe, "-p", "--output-format", "json", "--append-system-prompt", VOICE_PROMPT.get(lang, VOICE_PROMPT["en"])]
+        tools = ",".join(t.strip() for t in self.conf["claude_tools"].split(",") if t.strip())
+        if tools:  # read-only web tools; anything else that needs approval stays denied in -p
+            cmd += ["--allowedTools", tools]
         if self.session:
             cmd += ["--resume", self.session]
         env = dict(os.environ, CUBITCH_TALK="1", CUBITCH_PROJECT="voice")  # the permission hook stays out of it
         workdir = os.path.expanduser(self.conf["workdir"] or "~")
         # The question goes in on stdin, never on the command line (no shell quoting of spoken text).
         # Default permission mode: in -p a tool that would need approval is simply denied.
-        r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env, timeout=180,
-                           **NO_WINDOW)
+        try:
+            r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env,
+                               timeout=float(self.conf["think_limit"]), **NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("слишком долго думал" if lang == "ru" else "took too long")
         try:
             data = json.loads(r.stdout)
         except ValueError:
