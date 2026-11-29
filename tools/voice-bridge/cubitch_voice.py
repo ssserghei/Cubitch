@@ -43,6 +43,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "0.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Started hidden (autostart.py), no console window may flash up for claude, ffmpeg or piper.
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 DEFAULTS = {
     "cube_url": "",            # http://192.168.1.21
@@ -318,16 +320,26 @@ class Speech:
         import asyncio
         import edge_tts
         voice = self.conf["tts_voice"] or ("ru-RU-SvetlanaNeural" if lang == "ru" else "en-US-AriaNeural")
+        other = {"ru-RU-SvetlanaNeural": "ru-RU-DmitryNeural", "ru-RU-DmitryNeural": "ru-RU-SvetlanaNeural",
+                 "en-US-AriaNeural": "en-US-GuyNeural", "en-US-GuyNeural": "en-US-AriaNeural"}.get(voice, voice)
         path = base + ".mp3"
-        for attempt in range(3):  # the service now and then answers "No audio was received"; the next try works
+        # The service often closes the connection before any audio ("No audio was received", close 1006): on some
+        # networks every second request. Each try is short, so try up to 6 times, every other one with the second
+        # voice (a failure on one voice is often a success on the other), backing off a little.
+        last = None
+        for attempt in range(6):
+            v = voice if attempt % 2 == 0 else other
             try:
-                asyncio.run(edge_tts.Communicate(text, voice).save(path))
+                asyncio.run(edge_tts.Communicate(text, v).save(path))
                 if os.path.exists(path) and os.path.getsize(path) > 0:
+                    if attempt:
+                        print(f"tts edge: ok on try {attempt + 1} ({v})", flush=True)
                     return path
-            except Exception:
-                if attempt == 2:
-                    raise
-            time.sleep(0.4 * (attempt + 1))
+            except Exception as e:
+                last = e
+            time.sleep(min(0.3 * (attempt + 1), 1.5))
+        if last:
+            raise last
         return None
 
     def _tts_sapi(self, text, lang, base):
@@ -350,7 +362,7 @@ class Speech:
             return None
         path = base + ".wav"
         subprocess.run([exe, "--model", model, "--output_file", path], input=text.encode("utf-8"), check=True, timeout=60,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW)
         return path
 
     def _to_cube_wav(self, src, out):
@@ -358,7 +370,7 @@ class Speech:
         ff = self.ffmpeg()
         if ff:
             subprocess.run([ff, "-y", "-loglevel", "error", "-i", src, "-ac", "1", "-ar", "16000", "-sample_fmt", "s16",
-                            "-af", "dynaudnorm=f=200,volume=0.95", out], check=True, timeout=60)
+                            "-af", "dynaudnorm=f=200,volume=0.95", out], check=True, timeout=60, **NO_WINDOW)
             return os.path.exists(out)
         if src.endswith(".wav"):  # no ffmpeg: a 16-bit WAV goes as it is
             with wave.open(src, "rb") as w:
@@ -405,7 +417,8 @@ class Claude:
         workdir = os.path.expanduser(self.conf["workdir"] or "~")
         # The question goes in on stdin, never on the command line (no shell quoting of spoken text).
         # Default permission mode: in -p a tool that would need approval is simply denied.
-        r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env, timeout=180)
+        r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", cwd=workdir, env=env, timeout=180,
+                           **NO_WINDOW)
         try:
             data = json.loads(r.stdout)
         except ValueError:
