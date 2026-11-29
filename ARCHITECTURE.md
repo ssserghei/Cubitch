@@ -224,7 +224,7 @@ The cube is a voice front end for Claude; everything heavy runs on the PC in `to
              └► GET <bridge><audio> ──► /emmc/sounds/_talk/reply.wav ──► Sound::phrase()  (same queue as the melodies)
 ```
 
-The bridge announces itself every minute with `{"hook_event_name":"CubitchHello","port":"8765"}` on `POST /api/claude`
+The bridge announces itself every 20 s (the cube keeps the last address in flash, so it works right after a reboot) with `{"hook_event_name":"CubitchHello","port":"8765"}` on `POST /api/claude`
 (same token); the cube takes the sender's address, so there is nothing to configure on the cube.
 Without the bridge seen in the last 3 minutes nothing changes: the long press opens the device screen as before.
 

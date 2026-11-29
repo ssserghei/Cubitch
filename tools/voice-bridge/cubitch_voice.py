@@ -753,7 +753,7 @@ def heartbeat(bridge, stop):
             print(("cube " + bridge.conf["cube_url"] + " knows the bridge") if ok else ("cube " + (bridge.conf["cube_url"] or "(no cube_url)") +
                   " not reachable, retrying"), flush=True)
             seen = ok
-        stop.wait(60 if ok else 15)
+        stop.wait(20 if ok else 5)  # a rebooted cube knows the bridge again within seconds
 
 
 def check(conf):
