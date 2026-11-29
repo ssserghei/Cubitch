@@ -165,7 +165,7 @@ class Talk {
     static int32_t buf[256];
     size_t n = 0;
     uint32_t t0 = millis(), quietSince = 0;
-    float noise = 0, peakSeen = 0;
+    float noise = 0, peakSeen = 0, dc = 0;
     bool spoke = false;
     int16_t *out = samples + 22;  // after the 44-byte header
     while (!cancelled && n < MAX_SAMPLES) {
@@ -174,8 +174,10 @@ class Talk {
       float sum = 0;
       for (size_t i = 0; i < frames && n < MAX_SAMPLES; i++) {
         int32_t s = rx16 ? ((int16_t *)buf)[i * 2] : buf[i * 2] >> 16;  // left slot = INMP441
-        out[n++] = (int16_t)s;
-        sum += (float)s * s;
+        dc += (s - dc) * 0.002f;  // the INMP441 has a DC offset: level and voice detection use the AC part only
+        float ac = s - dc;
+        out[n++] = (int16_t)s;   // the bridge removes the offset before Whisper
+        sum += ac * ac;
       }
       if (millis() - t0 < 120) { n = 0; continue; }  // the first DMA buffers hold old data and the button click
       float rms = frames ? sqrtf(sum / frames) : 0;

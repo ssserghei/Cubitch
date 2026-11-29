@@ -94,12 +94,16 @@ class Sound {
     double sum = 0;
     int32_t peak = 0;
     size_t total = 0;
+    float dc = 0;  // running mean: the INMP441 has a DC offset that would hide the real level
     for (int k = 0; k < 14; k++) {
       size_t bytes = i2s.readBytes((char *)buf, rx16 ? sizeof buf / 2 : sizeof buf);
       size_t got = bytes / (rx16 ? 4 : 8);  // stereo frames
       if (k < 2) continue;  // settle
       for (size_t i = 0; i < got; i++) {
-        int32_t s = rx16 ? ((int16_t *)buf)[i * 2] : buf[i * 2] >> 8;
+        int32_t raw = rx16 ? ((int16_t *)buf)[i * 2] : buf[i * 2] >> 8;
+        if (!total && !i) dc = raw;
+        dc += (raw - dc) * 0.002f;
+        int32_t s = raw - (int32_t)dc;
         if (abs(s) > peak) peak = abs(s);
         sum += (double)s * s;
       }
