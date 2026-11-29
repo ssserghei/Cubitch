@@ -286,8 +286,16 @@ class Speech:
         import edge_tts
         voice = self.conf["tts_voice"] or ("ru-RU-SvetlanaNeural" if lang == "ru" else "en-US-AriaNeural")
         path = base + ".mp3"
-        asyncio.run(edge_tts.Communicate(text, voice).save(path))
-        return path
+        for attempt in range(3):  # the service now and then answers "No audio was received"; the next try works
+            try:
+                asyncio.run(edge_tts.Communicate(text, voice).save(path))
+                if os.path.exists(path) and os.path.getsize(path) > 0:
+                    return path
+            except Exception:
+                if attempt == 2:
+                    raise
+            time.sleep(0.4 * (attempt + 1))
+        return None
 
     def _tts_sapi(self, text, lang, base):
         import pyttsx3
