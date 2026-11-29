@@ -371,7 +371,9 @@ class Ui {
         const char *s = di.lines[i];
         g()->fillRect(116, 72 + i * 19 + 4, 8, 10, BLACK);  // the cursor stood here
         int len = fitU(FONT_SMALL, s, i < 4 ? 196 : 160);
-        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, s, len) / 2, 72 + i * 19, s, len, i % 2 ? GREY : WHITE);
+        // a line that describes a gauge has the gauge's colour: Wi-Fi cyan, RAM green, eMMC orange
+        uint16_t color = i == 0 ? CYAN : i == 2 ? GREEN : i == 3 ? ORANGE : i % 2 ? GREY : WHITE;
+        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, s, len) / 2, 72 + i * 19, s, len, color);
       }
       cSegs = shown;
     }
