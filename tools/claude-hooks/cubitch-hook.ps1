@@ -15,7 +15,12 @@
 # (two lines: url=http://192.168.1.21  and  token=...):
 #   CUBITCH_URL    base address of the cube
 #   CUBITCH_TOKEN  the token from the cube's web page (Claude Code block) or the "claude" console command
+#   CUBITCH_SKIP   set to anything: this run is not reported at all
+#
+# The voice bridge's own `claude -p` runs (it sets CUBITCH_TALK) are not reported either: they are answers
+# to a spoken question, not work sessions, and they would only clutter the cube's session list.
 $ErrorActionPreference = 'SilentlyContinue'
+if ($env:CUBITCH_TALK -or $env:CUBITCH_SKIP) { exit 0 }
 
 function Get-ProjectName([string]$cwd) {
     if ($env:CUBITCH_PROJECT) { return $env:CUBITCH_PROJECT }

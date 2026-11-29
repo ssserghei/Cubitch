@@ -165,8 +165,13 @@ On a Moldtelecom line `cubitch.local` does not resolve from Windows; use the cub
 | SessionEnd | removed |
 
 `handle()` and `tick()` return a signal (waiting, done, error, remind); the app turns it into sound and an optional
-meme. Reminders repeat every 30 s for 10 min while a session waits. Silence is handled by ageing: working goes
-idle after 15 min without events, done and error after 5 min, idle sessions are forgotten after 3 h.
+meme. Reminders repeat every 30 s for 10 min while a session waits. Silence is handled by ageing, because
+a session can end without its Stop / SessionEnd reaching the cube (a killed terminal, a `claude -p` run cut off at
+exit): "thinking" between tools goes idle after 4 min without events, a running tool after 20 min, waiting after
+2 h, done and error after 5 min; idle sessions are forgotten after 30 min and come back with their next event.
+The installer registers SessionEnd as a blocking hook (the others are async) so that it is delivered before
+Claude Code exits. The voice bridge's own `claude -p` runs (`CUBITCH_TALK`) and anything with `CUBITCH_SKIP` set
+are not reported by the hook scripts.
 Screen priority: waiting > error > just finished (15 s) > working > finished. Waiting, error and a fresh done
 override the timer screen; working only replaces the idle weather screen. The Pomodoro state machine is never touched.
 

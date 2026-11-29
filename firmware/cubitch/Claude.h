@@ -32,8 +32,15 @@ class ClaudeLink {
     uint32_t since, updated, reminded;
   };
   static constexpr int MAX = 6;
-  static constexpr uint32_t REMIND_MS = 30000, REMIND_FOR_MS = 10UL * 60000, WORKING_STALE_MS = 15UL * 60000,
-                            DONE_SHOWN_MS = 5UL * 60000, FORGET_MS = 3UL * 3600000;
+  // A session that ends without its Stop / SessionEnd reaching the cube (a killed terminal, a `claude -p` run
+  // whose last hooks are cut off at exit) must not stay "working" on the screen. Silence is the only sign:
+  //   thinking (between tools)  4 min without an event   -> idle
+  //   inside a tool            20 min                    -> idle (builds and tests can run long)
+  //   waiting for the user      2 h                      -> idle
+  //   idle                     30 min                    -> forgotten (it comes back with its next event)
+  static constexpr uint32_t REMIND_MS = 30000, REMIND_FOR_MS = 10UL * 60000, THINKING_STALE_MS = 4UL * 60000,
+                            TOOL_STALE_MS = 20UL * 60000, WAITING_STALE_MS = 2UL * 3600000,
+                            DONE_SHOWN_MS = 5UL * 60000, FORGET_MS = 30UL * 60000;
 
   static const char *stateName(State s) {
     static const char *n[] = {"idle", "done", "working", "error", "waiting"};
@@ -132,8 +139,10 @@ class ClaudeLink {
     for (Session &s : sessions) {
       if (!s.used) continue;
       uint32_t age = now - s.updated, inState = now - s.since;
-      if (s.state == WAITING && inState < REMIND_FOR_MS && now - s.reminded >= REMIND_MS) { s.reminded = now; sig = SIG_REMIND; }
-      else if (s.state == WORKING && age > WORKING_STALE_MS) { set(&s, IDLE, now); version++; }
+      bool thinking = !strcmp(s.tool, "thinking");
+      if (s.state == WAITING && age > WAITING_STALE_MS) { s.ask[0] = 0; set(&s, IDLE, now); version++; }
+      else if (s.state == WAITING && inState < REMIND_FOR_MS && now - s.reminded >= REMIND_MS) { s.reminded = now; sig = SIG_REMIND; }
+      else if (s.state == WORKING && age > (thinking ? THINKING_STALE_MS : TOOL_STALE_MS)) { set(&s, IDLE, now); version++; }
       else if ((s.state == DONE || s.state == ERROR) && inState > DONE_SHOWN_MS) { set(&s, IDLE, now); version++; }
       else if (s.state == IDLE && age > FORGET_MS) { s.used = false; version++; }
     }

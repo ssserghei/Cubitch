@@ -22,12 +22,16 @@ EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Post
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def our_hook():
+def our_hook(event=""):
+    # Async everywhere, so Claude Code never waits for the cube - except SessionEnd: an async hook started while
+    # Claude Code exits is usually cut off, and the session would then hang on the cube until it times out.
+    # The script itself gives up after 2 s.
+    background = event != "SessionEnd"
     if os.name == "nt":
         script = os.path.join(HERE, "cubitch-hook.ps1").replace("\\", "/")
         return {"type": "command", "command": "powershell.exe",
-                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], "async": True, "timeout": 5}
-    return {"type": "command", "command": os.path.join(HERE, "cubitch-hook.sh"), "async": True, "timeout": 5}
+                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], "async": background, "timeout": 5}
+    return {"type": "command", "command": os.path.join(HERE, "cubitch-hook.sh"), "async": background, "timeout": 5}
 
 
 def voice_hook():
@@ -76,7 +80,7 @@ def main():
                               if not (is_voice(h) if a.no_voice else (is_ours(h) or is_voice(h)))]
         groups = [g for g in groups if g.get("hooks")]
         if not a.remove and not a.no_voice:
-            groups.append({"hooks": [our_hook()]})
+            groups.append({"hooks": [our_hook(event)]})
             if event == "PermissionRequest" and (a.voice or had_voice):
                 groups.append({"hooks": [voice_hook()]})
         if groups:
