@@ -206,6 +206,7 @@ intro. Previews: `tools/xmas_preview`.
 | `enclosure/` | Rounded-cube case: FreeCAD model, STL, renders |
 | `ARCHITECTURE.md` | Firmware design: modules, tasks, meme engine and file format, roadmap |
 | `docs/HARDWARE.md` | Board, pin map, connectors, module and display wiring, known problems, bring-up results |
+| `docs/UI_MAP.md` | What each action (button, flips, shake, Claude hooks, timers) shows on the screen and where to change it (in Russian) |
 | `firmware/hello_s3/`, `flashtest/`, `emmc_test/`, `emmc_stress/`, `kvadrat_display/` | Bring-up and test sketches |
 | `media_src/` | Source videos and GIFs for memes (gitignored) |
 | `voice_src/` | Source recordings for voice phrases (gitignored) |
