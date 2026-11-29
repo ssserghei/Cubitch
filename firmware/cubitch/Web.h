@@ -32,7 +32,7 @@ th{color:var(--mut);font-size:13px}.bar{height:8px;border-radius:4px;background:
 .bar i{display:block;height:100%;background:var(--acc)}pre{white-space:pre-wrap;word-break:break-word;font-size:12px;margin:8px 0 0;max-height:220px;overflow:auto}
 .tag{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--mut)}ul{margin:4px 0 10px;padding-left:18px}
 </style></head><body><main>
-<div class=row style="justify-content:space-between"><div><h1>Cubitch</h1><div class=mut id=sub>connecting...</div></div>
+<div class=row style="justify-content:space-between"><div><h1>Cubitch <a href=/focus style="font-size:14px;font-weight:400">· stats &amp; pet</a></h1><div class=mut id=sub>connecting...</div></div>
 <img id=scr width=96 height=96 alt="screen" style="border-radius:50%;border:1px solid var(--line);background:#000"></div>
 <div class=grid>
 <section><h2>Timer <span class=tag id=tstate></span></h2><div class=big id=tleft>--:--</div><div class=bar><i id=tbar style="width:0"></i></div>
@@ -166,6 +166,7 @@ class Web {
   // Claude Code hook event. Returns an HTTP status: 200, or 401 when the token is wrong.
   int (*claude)(const String &body, const String &token, const String &project) = nullptr;
   const uint16_t *(*frame)() = nullptr;                         // UI frame buffer for /screen.bmp
+  void (*extra)(WebServer &) = nullptr;                         // more routes (FocusPage.h)
 
   void loop() {
     bool ap = WiFi.getMode() & WIFI_AP, sta = WiFi.status() == WL_CONNECTED;
@@ -223,6 +224,7 @@ class Web {
       bool ok = ballSet && ballSet(server.arg("text"));
       server.send(ok ? 200 : 500, "text/plain", ok ? "saved\n" : "could not save (eMMC?)\n");
     });
+    if (extra) extra(server);
     server.onNotFound([this] {  // captive portal: any other URL lands on the page
       server.sendHeader("Location", String("http://") + server.client().localIP().toString() + "/");
       server.send(302, "text/plain", "");

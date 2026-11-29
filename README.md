@@ -8,6 +8,8 @@ looks up decides what it does:
 - **Claude Code status**: is the session working, waiting for you, done or broken
 - **Weather and clock**, from Open-Meteo, no API key
 - **Pomodoro**: lay the cube on a side and that side's timer starts
+- **Focus routine**: long breaks, a task line, statistics and streaks, do-not-disturb when the screen is down
+- **Tamagotchi**: the pixel creature grows with your focus timers
 - **Magic 8 Ball** when you shake it, **dice** when you roll it
 - **Memes** from the eMMC on events, **offline voice commands**, a web page for everything else
 
@@ -15,10 +17,10 @@ looks up decides what it does:
 |---|---|
 | Display up | weather and clock; stops the timer |
 | Lay it on a side | starts that side's timer (25 / 5 / 15 / 45 min by default) |
-| Display down | sleeps |
+| Display down | sleeps; 8–20 h it means "in focus" (do not disturb) |
 | Shake | Magic 8 Ball |
 | Roll over 3+ faces or toss | dice, 1–6 (never starts a timer) |
-| Short press of the button | whichever applies first: close the device screen, silence Claude reminders, pause / resume the timer, stop the alarm, refresh the weather |
+| Short press of the button | whichever applies first: close the device screen, silence Claude reminders, pause / resume the timer, stop the alarm, give the pet a cookie, open the pet |
 | Hold the button 0.7 s | device status screen |
 | Paperclip into the small hole | reset (settings stay) |
 
@@ -104,8 +106,29 @@ opposite sides shown upside down.
 
 Each side has its own minutes (Faces block on the page, `min <face> <minutes>`, 0 = no timer). A short press pauses
 and resumes; at the end an alarm plays until the button is pressed. The Timer block starts any length without
-flipping. Weather comes from Open-Meteo every 15 min, the clock from NTP in the time zone of the location
+flipping.
+
+**Focus routine.** Up to 10 minutes is a break, longer is focus. After every 4 focus timers the next break is the
+long one (15 min, 30 with `preset 50`); dots under the clock count the cycle. Breaks remind you to drink water and
+stretch. `task <text>` shows what you work on under the clock and logs it with each finished focus timer.
+
+**Do not disturb.** Between 8 and 20 h (`focus hours 8 20`) screen-down means "in focus": Claude sounds and memes
+are muted, and with `focus dnd timer` a silent focus timer runs. The cube can post the status to Slack, Telegram
+or any webhook (`focus notify all|dnd|off`, `focus test`).
+
+**Statistics.** The **Focus & pet** page (`http://<cube IP>/focus`) shows today, the week, the day streak, a 14-day
+chart, a 12-week calendar and the week's tasks; `stats` on the console prints the same. Weather comes from Open-Meteo every 15 min, the clock from NTP in the time zone of the location
 (default Chisinau 47.01, 28.86; change it on the page or with `loc <lat> <lon>`).
+
+## Tamagotchi
+
+![The pet: egg and growth stages, moods (hungry, tired, sad, asleep, eating, happy) and hats](docs/images/pet.png)
+
+The pixel creature from the Claude screen lives on the cube. It hatches with the first focus timer and grows
+(baby, kid, adult, sage). A focus timer feeds it, a break cheers it up, a finished Claude Code task brings a cookie.
+Days in a row unlock hats (bow, cap, party hat, top hat, crown). A short press on the idle screen opens it; there,
+**shake** = pat, **button** = cookie. A hungry, sad or tired pet peeks out by itself. Console: `pet`, `pet name <name>`.
+Previews: `tools/pet_preview`.
 
 ## Magic 8 Ball, dice, memes, voice
 
@@ -137,7 +160,6 @@ Events: `boot`, `wake`, `timer_start`, `break_start`, `timer_pause`, `timer_peek
 ## Coming in open pull requests
 
 - #1 recorded voice phrases (WAV clips per event) instead of melodies
-- #2 Tamagotchi, Pomodoro statistics, long breaks, current task, do-not-disturb
 - #3 New Year intro and demo mode
 
 ## Repository
