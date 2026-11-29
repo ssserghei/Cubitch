@@ -219,6 +219,22 @@ def seconds_since_input():
 
 # ---------------------------------------------------------------------------------------------------- speech
 
+def wav_stats(path):
+    """Length, levels and DC offset of a 16-bit WAV (without numpy)."""
+    import array
+    import math
+    with wave.open(path, "rb") as w:
+        rate, n = w.getframerate(), w.getnframes()
+        a = array.array("h", w.readframes(n))
+    if not a:
+        return {"seconds": 0.0, "rate": rate}
+    mean = sum(a) / len(a)
+    rms = math.sqrt(sum((x - mean) ** 2 for x in a) / len(a))
+    peak = max(abs(x - mean) for x in a)
+    db = lambda v: round(20 * math.log10(v / 32768.0), 1) if v > 0 else -120.0
+    return {"seconds": round(len(a) / rate, 2), "rate": rate, "peak_db": db(peak), "rms_db": db(rms), "dc": round(mean, 1)}
+
+
 class Speech:
     def __init__(self, conf, outdir):
         self.conf = conf
@@ -530,6 +546,29 @@ class Bridge:
         return {"ok": ok, "text": text, "audio": f"/audio/{audio}", "error": "" if ok else "cube refused or not reachable (busy, face down, or no hello yet)"}
 
     # --- a recording from the cube
+    def recording(self, wav_bytes, ms=0):
+        """rec on the cube: keep the raw recording as recordings/rec-<time>.wav and play it back (levelled) on the cube."""
+        folder = os.path.join(os.path.dirname(self.log_path), "recordings")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, datetime.datetime.now().strftime("rec-%Y%m%d-%H%M%S.wav"))
+        with open(path, "wb") as f:
+            f.write(wav_bytes)
+        info = wav_stats(path)
+        if ms:
+            info["cube_ms"] = int(ms)
+        print(f"recording saved: {path}  {json.dumps(info)}", flush=True)
+        self.log(event="rec", path=path, **info)
+        name = secrets.token_hex(6) + ".wav"
+        convert = getattr(self.speech, "_to_cube_wav", None)
+        try:
+            done = convert and convert(path, os.path.join(self.outdir, name))
+        except Exception:
+            done = False
+        if not done:
+            shutil.copyfile(path, os.path.join(self.outdir, name))
+        text = f"{info.get('seconds', 0):.1f} s, peak {info.get('peak_db', -120):.0f} dBFS: {path}"
+        return {"heard": "", "reply": text, "decision": "", "audio": f"/audio/{name}", "file": path, **info}
+
     def talk(self, wav_bytes, ask_id="", lang="ru"):
         lang = lang if lang in SAY else "ru"
         say = SAY[lang]
@@ -624,6 +663,8 @@ def make_handler(bridge):
                 if url.path == "/talk":
                     if not self.authorised():
                         return
+                    if q.get("raw", [""])[0] == "1":
+                        return self.reply(200, bridge.recording(self.body(), q.get("ms", ["0"])[0]))
                     return self.reply(200, bridge.talk(self.body(), q.get("ask", [""])[0], q.get("lang", ["ru"])[0]))
                 if url.path == "/say":
                     if self.client_address[0] not in ("127.0.0.1", "::1"):

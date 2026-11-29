@@ -63,6 +63,7 @@ class Talk {
     if (!ready() || busy()) return false;
     if (!bridgeUp(now)) { setError(ru ? "мост на ПК не отвечает" : "PC bridge not running"); return false; }
     strlcpy(askId, ask ? ask : "", sizeof askId);
+    fixedMs = 0;
     autoStop = vad;
     released = false;
     level = 0;
@@ -72,7 +73,19 @@ class Talk {
     xTaskNotify(task, JOB_TALK, eSetValueWithOverwrite);
     return true;
   }
-  void release() { released = true; }  // the button is up: stop recording, send
+  // A plain recording of a fixed length (no voice detection, nothing sent to Claude): the bridge saves it as a file.
+  // For checking the microphone; console "rec <seconds>".
+  bool record(uint8_t seconds, uint32_t now) {
+    if (seconds < 1) seconds = 1;
+    if (seconds * 1000UL > MAX_MS) seconds = MAX_MS / 1000;
+    if (!start("", false, now)) return false;
+    fixedMs = seconds * 1000UL;
+    return true;
+  }
+  void release() { if (!fixedMs) released = true; }  // the button is up: stop recording, send
+  // What the last recording got: samples and the time it took (dropped samples show as fewer than 16 per ms).
+  size_t lastSamples() const { return gotSamples; }
+  uint32_t lastMs() const { return gotMs; }
   // Plays a clip the bridge has ready (the spoken question of a permission prompt).
   bool play(const char *path, const char *caption, uint32_t now) {
     if (!ready() || busy() || !bridgeUp(now) || !path || !*path) return false;
@@ -119,6 +132,9 @@ class Talk {
   volatile State state = IDLE;
   volatile uint32_t since = 0;
   volatile bool released = false, cancelled = false, autoStop = false;
+  volatile uint32_t fixedMs = 0;  // >0: record exactly this long (rec)
+  size_t gotSamples = 0;
+  uint32_t gotMs = 0;
   volatile float level = 0;
   char askId[24] = "", audio[96] = "", heard[160] = "", reply[400] = "", decided[12] = "";
 
@@ -166,6 +182,7 @@ class Talk {
     size_t n = 0;
     uint32_t t0 = millis(), quietSince = 0;
     float noise = 0, peakSeen = 0, dc = 0;
+    uint32_t tStart = t0;
     bool spoke = false;
     int16_t *out = samples + 22;  // after the 44-byte header
     while (!cancelled && n < MAX_SAMPLES) {
@@ -179,7 +196,11 @@ class Talk {
         out[n++] = (int16_t)s;   // the bridge removes the offset before Whisper
         sum += ac * ac;
       }
-      if (millis() - t0 < 120) { n = 0; continue; }  // the first DMA buffers hold old data and the button click
+      if (millis() - t0 < 120) { n = 0; tStart = millis(); continue; }  // the first DMA buffers hold old data and the button click
+      if (fixedMs) {
+        if (millis() - tStart >= fixedMs) break;
+        continue;
+      }
       float rms = frames ? sqrtf(sum / frames) : 0;
       level = rms > 3000 ? 1.0f : rms / 3000;
       if (!autoStop) {
@@ -199,6 +220,10 @@ class Talk {
     }
     if (micHook) micHook(false);
     level = 0;
+    gotSamples = n;
+    gotMs = millis() - tStart;
+    Serial.printf("talk: recorded %u samples in %lu ms (%s), %s\r\n", (unsigned)n, (unsigned long)gotMs,
+                  gotMs && n * 1000 / gotMs < Cfg::AUDIO_RATE * 9 / 10 ? "SAMPLES MISSING" : "complete", rx16 ? "16-bit RX (voice on)" : "32-bit RX");
     header(n);
     return n;
   }
@@ -216,6 +241,7 @@ class Talk {
     HTTPClient http;
     String url = bridgeUrl() + "/talk?lang=" + (ru ? "ru" : "en");
     if (askId[0]) url += String("&ask=") + askId;
+    if (fixedMs) url += "&raw=1&ms=" + String(gotMs);
     if (!http.begin(url)) { setError(ru ? "нет связи с мостом" : "bridge unreachable"); return false; }
     http.setTimeout(90000);  // Claude can think for a while
     http.addHeader("Content-Type", "audio/wav");
