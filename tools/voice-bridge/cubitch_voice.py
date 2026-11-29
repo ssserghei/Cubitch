@@ -508,7 +508,14 @@ class Bridge:
             self.post_cube({"hook_event_name": "CubitchAskDone", "session_id": hook.get("session_id", "?"), "ask_id": ask.id})
 
     # --- speak on the cube without a recording (the sound path without a microphone)
-    def say_on_cube(self, text="", question="", lang=None):
+    def say_on_cube(self, text="", question="", lang=None, play=""):
+        if play:  # a WAV from this PC as it is, e.g. last_input.wav: what the microphone recorded
+            name = secrets.token_hex(6) + ".wav"
+            out = os.path.join(self.outdir, name)
+            if not self.speech._to_cube_wav(play, out):
+                shutil.copyfile(play, out)
+            ok = self.post_cube({"hook_event_name": "CubitchSay", "audio": f"/audio/{name}", "text": os.path.basename(play)})
+            return {"ok": ok, "text": play, "error": "" if ok else "cube refused or not reachable"}
         lang = lang or ("en" if self.conf["language"] == "en" else "ru")
         if question:
             try:
@@ -622,7 +629,7 @@ def make_handler(bridge):
                     if self.client_address[0] not in ("127.0.0.1", "::1"):
                         return self.reply(403, {"error": "local only"})
                     d = json.loads(self.body() or b"{}")
-                    return self.reply(200, bridge.say_on_cube(d.get("text", ""), d.get("ask", "")))
+                    return self.reply(200, bridge.say_on_cube(d.get("text", ""), d.get("ask", ""), play=d.get("play", "")))
                 if url.path == "/permission":
                     if self.client_address[0] not in ("127.0.0.1", "::1"):
                         return self.reply(403, {"error": "local only"})
@@ -669,11 +676,12 @@ def main():
     ap.add_argument("--check", action="store_true", help="check the cube, speech synthesis and Claude, then exit")
     ap.add_argument("--say", metavar="TEXT", help="the running bridge speaks TEXT on the cube")
     ap.add_argument("--ask", metavar="QUESTION", help="the running bridge asks Claude and speaks the reply on the cube")
+    ap.add_argument("--play", metavar="WAV", help="the running bridge plays a WAV file on the cube (e.g. last_input.wav)")
     a = ap.parse_args()
     conf = load_conf(a.conf)
-    if a.say or a.ask:
+    if a.say or a.ask or a.play:
         req = urllib.request.Request(f"http://127.0.0.1:{conf['port']}/say", method="POST", headers={"Content-Type": "application/json"},
-                                     data=json.dumps({"text": a.say or "", "ask": a.ask or ""}).encode("utf-8"))
+                                     data=json.dumps({"text": a.say or "", "ask": a.ask or "", "play": os.path.abspath(a.play) if a.play else ""}).encode("utf-8"))
         try:
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=240) as r:
                 res = json.loads(r.read().decode("utf-8"))
