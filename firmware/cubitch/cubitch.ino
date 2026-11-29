@@ -583,7 +583,7 @@ static void showDeviceStatus() {
   if (emmc) snprintf(di.lines[3], 36, "eMMC %.1f of %.1f GB free", free, total);
   else snprintf(di.lines[3], 36, "eMMC: not mounted");
   snprintf(di.lines[4], 36, "chip %.0f C, %s", temperatureRead(), imu.present() ? "IMU ok" : "no IMU");
-  snprintf(di.lines[5], 36, "voice %s", voice.on() ? "on" : "off");
+  snprintf(di.lines[5], 36, "vol %u%%, voice %s", (unsigned)settings.volume, voice.on() ? "on" : "off");
   memes.stop();
   ui.wake();
   ui.invalidate();
