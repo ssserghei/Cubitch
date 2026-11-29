@@ -6,6 +6,8 @@
 //   GET  /api/memes              JSON: event folders and files
 //   POST /upload?event=<name>    multipart .cba upload into /emmc/memes/<name>/
 //   GET  /delete?event=&file=    remove a meme
+//   GET  /api/sounds             JSON: voice phrase folders and files (/emmc/sounds)
+//   POST /upload?kind=sound&event=<name>   .wav upload into /emmc/sounds/<name>/ (same for /delete)
 //   POST /update                 firmware update (.bin from arduino-cli), then reboot
 // While the cube has no working Wi-Fi it opens the access point "Cubitch-Setup" (see Weather.h) and
 // answers every DNS name, so a phone shows the page as a captive portal at 192.168.4.1.
@@ -14,6 +16,7 @@
 #include <ESPmDNS.h>
 #include <WebServer.h>
 #include "Memes.h"
+#include "Sound.h"
 
 static const char WEB_PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>Cubitch</title><style>
@@ -59,6 +62,16 @@ Brightness <input type=range id=bl min=0 max=100 onchange="cmd('bl '+this.value)
 from <input type=number id=cst min=0 step=0.1 value=0> s, take <input type=number id=cdur min=0.1 step=0.1 value=4> s</div>
 <div class=mut style="margin-top:6px">Pick a GIF, picture or video: it is cropped to a square, converted in the browser and uploaded.
 A size below 240 makes a smaller pop-up. Ready .cba files upload as they are.</div></section>
+<section><h2>Voice phrases</h2><div id=snds class=mut>loading...</div>
+<div class=row><input id=sev list=sevs value=timer_done><datalist id=sevs><option>boot<option>wake<option>sleep<option>timer_start<option>break_start
+<option>timer_pause<option>timer_resume<option>timer_stop<option>timer_peek<option>timer_done<option>timer_remind<option>8ball_yes<option>8ball_maybe<option>8ball_no
+<option>dice<option>dice_1<option>dice_6<option>claude_waiting<option>claude_remind<option>claude_done<option>claude_error<option>voice_wake
+<option>weather_clear<option>weather_rain<option>weather_snow</datalist>
+<input type=file id=sf accept="audio/*,.wav,.mp3,.m4a,.ogg"><button onclick=upSnd()>Convert and upload</button><label><input type=checkbox id=sen onchange="cmd('phrases '+(this.checked?'on':'off'))"> enabled</label></div>
+<div class=row style="margin-top:8px">from <input type=number id=sst min=0 step=0.1 value=0> s, take <input type=number id=sdur min=0 step=0.1 value=0> s (0 = to the end)
+<label><input type=checkbox id=strim checked> trim silence</label></div>
+<div class=mut style="margin-top:6px">Any audio file (mp3, m4a, ogg, wav): the browser cuts it, trims the silence, levels it and makes a 16 kHz mono WAV.
+An event with phrases speaks a random one instead of its melody; events without phrases keep the melody.</div></section>
 <section><h2>Claude Code <span class=tag id=cst></span></h2><div id=csess class=mut>no sessions yet</div>
 <div class=row style="margin-top:8px">Hide projects <input id=cign style="flex:1" placeholder="folder names, comma separated"><button onclick="cmd('claude ignore '+cign.value)">Save</button></div>
 <div class=row style="margin-top:6px">Rename <input id=cali style="flex:1" placeholder="folder=Name, other=Other name"><button onclick="cmd('claude alias '+cali.value)">Save</button></div>
@@ -72,6 +85,13 @@ A size below 240 makes a smaller pop-up. Ready .cba files upload as they are.</d
 <div class=row style="margin-top:6px"><button onclick=ballSave()>Save answers</button><button onclick="$('ball').value='';ballSave()">Restore the classic 20</button></div>
 <div class=mut style="margin-top:6px">One answer per line. First character: + yes, ? maybe, - no. Memes for the three kinds go into the events 8ball_yes, 8ball_maybe, 8ball_no.</div></section>
 <div class=grid>
+<section><h2>New Year &amp; demo <span class=tag id=xst></span></h2>
+<div class=row><button class=p onclick="cmd('xmas')">Play the New Year intro</button><button onclick="cmd('xmas stop')">Stop it</button>
+plays on the next <input type=number id=xleft min=0 max=20 style="width:4em"> power-ons <button onclick="cmd('xmas left '+xleft.value)">Set</button></div>
+<div class=row style="margin-top:6px">Greeting <input id=x1 placeholder="С Новым годом!"><input id=x2 placeholder="2027"><button onclick="cmd('xmas text '+x1.value+'|'+x2.value)">Save</button></div>
+<div class=row style="margin-top:6px"><button onclick="cmd('demo')">Start demo</button><button onclick="cmd('demo off')">Stop demo</button>
+<label><input type=checkbox id=dx onchange="cmd('demo intro '+(this.checked?'on':'off'))"> after the intro</label>
+and by itself after <input type=number id=didle min=0 max=1440 style="width:4em"> min idle <button onclick="cmd('demo idle '+didle.value)">Set</button><span class=mut>0 = never</span></div></section>
 <section><h2>Wi-Fi <span class=tag id=wst></span></h2><div class=row><input id=ssid placeholder=network><input id=pass type=password placeholder=password>
 <button onclick=setWifi()>Save and connect</button></div><div class=mut id=wifi style="margin-top:6px"></div></section>
 <section><h2>System <span class=tag id=ver></span></h2><div class=mut id=sys></div>
@@ -94,17 +114,37 @@ $('wtext').textContent=w.valid?w.text:s.wifi.state;$('wmore').textContent=w.vali
 $('face').textContent='now: '+s.faceName;$('imu').textContent=s.imu;$('ver').textContent='v'+s.ver;$('wst').textContent=s.wifi.state;
 $('wifi').textContent=s.wifi.ap?'Access point Cubitch-Setup is on (192.168.4.1)':'';$('sys').textContent='free heap '+Math.round(s.heap/1024)+' KB';
 $('emmc').textContent=s.emmc.ok?s.emmc.free.toFixed(2)+' GB free of '+s.emmc.total.toFixed(2):'eMMC not mounted';
+$('xst').textContent=(s.xmas.on?'intro playing · ':'')+(s.demo.on?'demo: '+s.demo.scene:'demo off');
+if(document.activeElement!=xleft)xleft.value=s.xmas.left;
 const cl=s.claude;$('cst').textContent=cl.events+' events';$('csess').innerHTML=cl.sessions.length?cl.sessions.map(q=>`<div><b>${q.project}</b> · ${q.state}${q.tool?' · '+q.tool:''}${q.note?' · '+q.note:''} <span class=mut>${Math.floor(q.secs/60)}:${String(q.secs%60).padStart(2,'0')}</span></div>`).join(''):'no sessions yet';
 if(!built){$('cign').value=cl.ignore;$('cali').value=cl.alias;const ev=['SessionStart','UserPromptSubmit','PreToolUse','PostToolUse','PostToolUseFailure','PermissionRequest','Notification','Stop','StopFailure','SessionEnd'],
 h={type:'command',command:'curl',args:['-s','-m','2','-o',navigator.platform.startsWith('Win')?'NUL':'/dev/null','-H','X-Cubitch-Token: '+cl.token,'-H','Content-Type: application/json','--data-binary','@-','http://'+location.host+'/api/claude'],async:true,timeout:5},
 o={hooks:{}};ev.forEach(e=>o.hooks[e]=[{hooks:[h]}]);$('chook').value=JSON.stringify(o,null,1);
-built=true;$('lat').value=s.lat;$('lon').value=s.lon;$('vol').value=s.vol;$('bl').value=s.bl;$('ssid').value=s.wifi.ssid;$('men').checked=s.memes;$('lng').value=s.lang;ballLoad();
+built=true;$('lat').value=s.lat;$('lon').value=s.lon;$('vol').value=s.vol;$('bl').value=s.bl;$('ssid').value=s.wifi.ssid;$('men').checked=s.memes;$('sen').checked=s.phrases;$('x1').value=s.xmas.l1;$('x2').value=s.xmas.l2;$('dx').checked=s.demo.intro;$('didle').value=s.demo.idle;$('lng').value=s.lang;ballLoad();
 $('faces').innerHTML=s.faces.map((f,i)=>`<tr><td>${f.name}<td><input type=number min=0 max=600 value=${f.min} onchange="cmd('min ${i} '+this.value)">
 <td><select onchange="cmd('rot ${i} '+this.value)">${[0,1,2,3].map(r=>`<option value=${r} ${r==f.rot?'selected':''}>${r*90}°`).join('')}</select>
 <td><button onclick="cmd('face ${i}')">Flip here</button>`).join('')}}catch(e){$('sub').textContent='cube not reachable'}}
 async function memes(){try{const m=await(await fetch('/api/memes')).json();$('memes').innerHTML=m.length?m.map(e=>`<b>${e.event}</b>
 <button onclick="cmd('play ${e.event}${e.event=='timer_peek'||e.event=='timer_pause'?' pop':''}')">Play</button><ul>`+e.files.map(f=>`<li>${f.name} <span class=mut>${f.kb} KB</span>
 <button onclick="delMeme('${e.event}','${f.name}')">Delete</button>`).join('')+'</ul>').join(''):'No memes on the cube yet.'}catch(e){}}
+async function snds(){try{const m=await(await fetch('/api/sounds')).json();$('snds').innerHTML=m.length?m.map(e=>`<b>${e.event}</b>
+<button onclick="cmd('say ${e.event}')">Say</button><ul>`+e.files.map(f=>`<li>${f.name} <span class=mut>${f.kb} KB</span>
+<button onclick="cmd('say ${e.event} ${f.name}')">Play</button> <button onclick="delSnd('${e.event}','${f.name}')">Delete</button>`).join('')+'</ul>').join(''):'No phrases on the cube yet.'}catch(e){}}
+async function delSnd(e,f){await fetch('/delete?kind=sound&event='+encodeURIComponent(e)+'&file='+encodeURIComponent(f));snds()}
+async function toWav(file,st,dur,trim){const ac=new(window.AudioContext||window.webkitAudioContext)(),src=await ac.decodeAudioData(await file.arrayBuffer());ac.close&&ac.close();
+const R=16000,a=Math.min(src.duration,Math.max(0,st)),b=dur>0?Math.min(src.duration,a+dur):src.duration;if(b-a<0.05)throw new Error('nothing in that time range');
+const oc=new OfflineAudioContext(1,Math.ceil((b-a)*R),R),bs=oc.createBufferSource();bs.buffer=src;bs.connect(oc.destination);bs.start(0,a,b-a);
+let x=(await oc.startRendering()).getChannelData(0),pk=0;for(const v of x)pk=Math.max(pk,Math.abs(v));if(pk<1e-4)throw new Error('the clip is silent');
+if(trim){const th=pk*0.06,w=160;let s=0,e=x.length;while(s<e&&Math.abs(x[s])<th)s++;while(e>s&&Math.abs(x[e-1])<th)e--;
+s=Math.max(0,s-w*10);e=Math.min(x.length,e+w*15);x=x.slice(s,e)}
+const g=0.89/pk,n=x.length,o=new DataView(new ArrayBuffer(44+n*2)),str=(p,t)=>[...t].forEach((c,i)=>o.setUint8(p+i,c.charCodeAt(0)));
+str(0,'RIFF');o.setUint32(4,36+n*2,true);str(8,'WAVEfmt ');o.setUint32(16,16,true);o.setUint16(20,1,true);o.setUint16(22,1,true);
+o.setUint32(24,R,true);o.setUint32(28,R*2,true);o.setUint16(32,2,true);o.setUint16(34,16,true);str(36,'data');o.setUint32(40,n*2,true);
+const f=Math.min(n,R/100);for(let i=0;i<n;i++){let v=x[i]*g;if(i<f)v*=i/f;if(n-i<f)v*=(n-i)/f;o.setInt16(44+i*2,Math.max(-32767,Math.min(32767,Math.round(v*32767))),true)}
+let nm=file.name.replace(/\.[^.]*$/,'').replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,32);
+if(nm.replace(/_/g,'').length<3)nm='phrase_'+Date.now().toString(36);return new File([o.buffer],nm+'.wav')}
+async function upSnd(){let f=$('sf').files[0];if(!f)return;try{busy=true;say('converting '+f.name+'...');f=await toWav(f,+$('sst').value||0,+$('sdur').value||0,$('strim').checked);
+send('/upload?kind=sound&event='+encodeURIComponent($('sev').value),f,snds)}catch(e){busy=false;say('conversion failed: '+e.message)}}
 async function delMeme(e,f){await fetch('/delete?event='+encodeURIComponent(e)+'&file='+encodeURIComponent(f));memes()}
 function send(url,file,done){busy=true;const x=new XMLHttpRequest(),d=new FormData();d.append('f',file);x.open('POST',url);
 x.upload.onprogress=e=>say('uploading '+file.name+': '+Math.round(100*e.loaded/e.total)+'%');x.onloadend=()=>{busy=false;say(file.name+': '+(x.status==200?'done':'failed '+x.status)+' '+x.responseText);done&&done()};x.send(d)}
@@ -151,7 +191,7 @@ async function ballLoad(){$('ball').value=await(await fetch('/api/8ball')).text(
 async function ballSave(){const r=await fetch('/api/8ball',{method:'POST',body:new URLSearchParams({text:$('ball').value})});say(await r.text());ballLoad()}
 async function ballLang(v){await cmd('lang '+v);ballLoad()}
 async function setWifi(){const r=await fetch('/api/wifi',{method:'POST',body:new URLSearchParams({ssid:$('ssid').value,pass:$('pass').value})});say(await r.text())}
-poll();memes();setInterval(poll,2000);setInterval(()=>{if(!busy)$('scr').src='/screen.bmp?'+Date.now()},3000);$('scr').src='/screen.bmp';
+poll();memes();snds();setInterval(poll,2000);setInterval(()=>{if(!busy)$('scr').src='/screen.bmp?'+Date.now()},3000);$('scr').src='/screen.bmp';
 </script></body></html>)HTML";
 
 class Web {
@@ -166,6 +206,7 @@ class Web {
   // Claude Code hook event. Returns an HTTP status: 200, or 401 when the token is wrong.
   int (*claude)(const String &body, const String &token, const String &project) = nullptr;
   const uint16_t *(*frame)() = nullptr;                         // UI frame buffer for /screen.bmp
+  void (*soundStop)() = nullptr;                                 // stops a phrase before its file is replaced or deleted
   void (*extra)(WebServer &) = nullptr;                         // more routes (FocusPage.h)
 
   void loop() {
@@ -203,10 +244,12 @@ class Web {
       wifi(server.arg("ssid"), server.arg("pass"));
     });
     server.on("/screen.bmp", HTTP_GET, [this] { screenshot(); });
-    server.on("/api/memes", HTTP_GET, [this] { server.send(200, "application/json", memesJson()); });
+    server.on("/api/memes", HTTP_GET, [this] { server.send(200, "application/json", memesJson(MEME_ROOT)); });
+    server.on("/api/sounds", HTTP_GET, [this] { server.send(200, "application/json", memesJson(SOUND_ROOT)); });
     server.on("/delete", HTTP_GET, [this] {
-      String p = String(MEME_ROOT "/") + clean(server.arg("event")) + "/" + clean(server.arg("file"));
+      String p = String(root()) + "/" + clean(server.arg("event")) + "/" + clean(server.arg("file"));
       memes.stop();
+      if (soundStop) soundStop();
       bool ok = unlink(p.c_str()) == 0;
       server.send(ok ? 200 : 404, "text/plain", ok ? "deleted\n" : "not found\n");
     });
@@ -265,6 +308,8 @@ class Web {
     free(row);
   }
 
+  // Folder tree of the request: kind=sound -> voice phrases, otherwise memes.
+  const char *root() { return server.arg("kind") == "sound" ? SOUND_ROOT : MEME_ROOT; }
   // Keeps letters, digits, '_', '-', '.'; no path separators, no leading dot.
   static String clean(const String &s) {
     String o;
@@ -278,9 +323,10 @@ class Web {
       upOk = false;
       String ev = clean(server.arg("event")), name = clean(up.filename);
       if (!memes.ok() || ev.isEmpty() || name.isEmpty()) return;
-      String dir = String(MEME_ROOT "/") + ev;
+      String dir = String(root()) + "/" + ev;
       mkdir(dir.c_str(), 0777);
       memes.stop();
+      if (soundStop) soundStop();
       upDir = dir;
       upName = name;
       upFd = ::open((dir + "/" + name).c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
@@ -327,14 +373,14 @@ class Web {
     free(a);
     return found;
   }
-  String memesJson() {
+  String memesJson(const char *rootDir) {
     String out = "[";
-    DIR *d = memes.ok() ? opendir(MEME_ROOT) : nullptr;
+    DIR *d = memes.ok() ? opendir(rootDir) : nullptr;
     if (!d) return "[]";
     bool firstEv = true;
     while (dirent *e = readdir(d)) {
       if (e->d_type != DT_DIR) continue;
-      String dir = String(MEME_ROOT "/") + e->d_name;
+      String dir = String(rootDir) + "/" + e->d_name;
       DIR *s = opendir(dir.c_str());
       if (!s) continue;
       out += String(firstEv ? "" : ",") + "{\"event\":\"" + e->d_name + "\",\"files\":[";

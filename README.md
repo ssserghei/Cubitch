@@ -157,10 +157,35 @@ Events: `boot`, `wake`, `timer_start`, `break_start`, `timer_pause`, `timer_peek
 
 **Console.** Native USB serial at 115200, or the console box on the page; `help` lists the commands.
 
-## Coming in open pull requests
+## Voice phrases
 
-- #1 recorded voice phrases (WAV clips per event) instead of melodies
-- #3 New Year intro and demo mode
+**Voice phrases.** The cube can speak recorded phrases instead of its beeps: one folder per event on the eMMC
+(`/emmc/sounds/<event>/*.wav`), a random file of the folder plays; an event without phrases keeps its melody.
+Record only voices whose owner agreed to it. Put the recordings into `voice_src/` (gitignored), then either
+upload single clips in the **Voice phrases** block of the web page (any mp3 / m4a / ogg / wav; the browser cuts,
+trims the silence, levels and converts to 16 kHz mono WAV) or use the tool:
+
+```bash
+python tools/cubitch_tool.py split voice_src/recording.m4a     # cut at pauses -> out/phrases/recording/*.wav + phrases.csv
+# listen, write the event into the first column of phrases.csv, delete the rows you do not need, then:
+python tools/cubitch_tool.py --board 192.168.1.21 phrases out/phrases/recording/phrases.csv
+python tools/cubitch_tool.py --board 192.168.1.21 phrase voice_src/hi.mp3 --event boot --start 0:03.2 --dur 1.8
+```
+
+Events: `boot`, `wake` (flipped up from display-down), `sleep` (put display-down), `timer_start`, `break_start`
+(timer of 10 min or less), `timer_pause`, `timer_resume`, `timer_stop` (voice command), `timer_peek` (with the
+watcher meme), `timer_done`, `timer_remind` (the repeats every 10 s for a minute after `timer_done`),
+`8ball_yes` / `8ball_maybe` / `8ball_no` (after the chime), `dice_1` … `dice_6` or `dice` for any number,
+`claude_waiting`, `claude_remind`, `claude_done`, `claude_error`, `voice_wake`, `weather_clear` … `weather_storm`.
+`sounds` / `say <event> [file]` / `unsay <event> <file>` manage them; `phrases off` on the console brings the
+melodies back. Clips are 32 KB per second, so length is not a concern.
+
+## New Year intro and demo mode
+
+`xmas` plays the New Year intro (a tree with a greeting); `xmas left <n>` plays it on the next n power-ons,
+`xmas text <line1>|<line2>` sets the greeting. `demo` walks through the cube's screens by itself until the button,
+a flip or a shake stops it; `demo idle <min>` starts it after that many idle minutes, `demo intro on|off` after the
+intro. Previews: `tools/xmas_preview`.
 
 ## Repository
 
@@ -168,13 +193,14 @@ Events: `boot`, `wake`, `timer_start`, `break_start`, `timer_pause`, `timer_peek
 |---|---|
 | `firmware/cubitch/` | **The main firmware** |
 | `tools/claude-hooks/` | Claude Code hook scripts (PowerShell, sh), `install.py`, example settings |
-| `tools/cubitch_tool.py` | Converts video / GIF to `.cba` and uploads memes over Wi-Fi |
+| `tools/cubitch_tool.py` | Converts video / GIF to `.cba` and audio to phrase WAVs, uploads them over Wi-Fi |
 | `tools/gen_font.py` | Generates the Latin + Cyrillic screen fonts (`firmware/cubitch/FontU.h`) |
 | `enclosure/` | Rounded-cube case: FreeCAD model, STL, renders |
 | `ARCHITECTURE.md` | Firmware design: modules, tasks, meme engine and file format, roadmap |
 | `docs/HARDWARE.md` | Board, pin map, connectors, module and display wiring, known problems, bring-up results |
 | `firmware/hello_s3/`, `flashtest/`, `emmc_test/`, `emmc_stress/`, `kvadrat_display/` | Bring-up and test sketches |
 | `media_src/` | Source videos and GIFs for memes (gitignored) |
+| `voice_src/` | Source recordings for voice phrases (gitignored) |
 
 The KiCad 10 project of the board lives outside this repository, in
 `D:\GitHub\SSSoft_Projects\Kvadrat\Kvadrat 2.0\`.

@@ -35,6 +35,8 @@ All modules are header-only classes next to `cubitch.ino`; only the sketch knows
 | `Web.h` | HTTP: page, status JSON, console commands, memes, screen mirror, OTA, mDNS `cubitch.local` | WebServer |
 | `Claude.h` | Claude Code sessions from hook events: states, priorities, reminders (no I/O) | – |
 | `EightBall.h` | Magic 8 Ball answers: built-in lists, files on the eMMC, random pick | – |
+| `Festive.h` | New Year intro: Christmas tree scene (any `Adafruit_GFX`) and Jingle Bells as a note list | Adafruit_GFX, FontU |
+| `Demo.h` | demo mode: scene order, durations, captions (no I/O) | – |
 | `FontU.h` | generated Latin + Cyrillic bitmap fonts (two sizes) for UTF-8 text | – |
 | `Voice.h` | offline voice: wake word "Hi ESP" + English commands, events polled by the app | ESP_SR |
 | `Stats.h` | pomodoros per local day and the per-timer task log on the eMMC; streaks, week, JSON | – |
@@ -117,6 +119,21 @@ to help you Focus"; `timer_start` – Shia LaBeouf "Just do it"; `timer_done` �
 `timer_pause` – Confused Travolta; `break_start` – "This is fine"; `weather_rain` – Sad Pablo Escobar;
 `weather_snow` – "Winter is coming"; `boot` – "Hello there".
 
+## Voice phrases
+
+Recorded clips, same idea as the memes: `/emmc/sounds/<event>/<any name>.wav`, a random file per event.
+`Sound::phrase(event)` picks a file and queues its path in the same queue as the melody notes, so phrases and
+notes play in order from the sound task; it returns false when the folder is empty, and every call site is
+`if (!say("event")) sound.melody();`, so an event without phrases keeps its melody. `Sound::stop()` drops the
+queue and cancels the clip that is playing.
+
+Format: RIFF WAV, PCM 16-bit, mono or stereo (mixed down), 8–48 kHz, linearly resampled to the 16 kHz the I2S
+port runs at (it is shared with the microphone, so the rate is fixed). Volume scales the clip as recorded;
+the converters peak-normalise to −1 dBFS. The web page converts in the browser (Web Audio: decode, cut,
+resample to 16 kHz mono, trim silence, normalise, 10 ms fades); `tools/cubitch_tool.py split|phrase|phrases`
+does the same with ffmpeg and can cut a long recording at pauses. Upload: `POST /upload?kind=sound&event=…`,
+list `GET /api/sounds`, delete `/delete?kind=sound&…`; console `say <event> [file]`, `phrases on|off` (NVS).
+
 ## Build
 
 ```bash
@@ -188,6 +205,30 @@ buffers on demand; about 75 KB of internal RAM stays free. Flash: see the partit
 Limits: English commands and a fixed wake phrase only; changing either means building models with ESP-IDF.
 Recognition quality with the real microphone is not measured yet. Next: a cloud assistant as a separate module.
 
+## New Year intro and demo mode
+
+The cube is a present. On the first power-ons (`settings.xmasLeft`, 3 by default) it skips the boot meme and plays
+the intro instead: a night sky with snow, a Christmas tree that grows up, a star, blinking garland lights on the beat,
+presents, the greeting ("С Новым годом!" / "2027", or `xmas text <line1>|<line2>`) and fireworks over the last chorus,
+to Jingle Bells (public domain) synthesised in `Sound`: a music-box timbre (overtones, decaying), an oom-pah bass as the
+note's second voice and a sleigh-bell noise tick on beats 2 and 4 (`Sound::Note::hz2`, `timbre`). The song (about
+63 s) is fed into the sound queue a few notes at a time by `pollIntro()`. After the song a recorded greeting plays if
+`/emmc/sounds/new_year/` has one. One power-on is used up once the intro has run 10 s or was skipped with the button.
+While it plays, flips only turn the picture (people turn a present in their hands), shakes are ignored, voice
+recognition is paused and nothing else talks; the button skips to the demo.
+
+The demo is an attract loop: weather (a sample winter day without Wi-Fi), the timer (a pretend 25 min one at 40x),
+the tamagotchi in a Santa hat, Magic 8 Ball, dice, a pretend Claude Code session, voice commands, a meme from the eMMC (left out when there is none)
+and the New Year scene. Each scene has a caption (title + hint, Russian or English with `lang`) composed in a strip of
+its own over the bottom of the frame, so the screens and their caches are untouched. It starts after the intro
+(`demo intro on|off`), from the console / web page (`demo`), or by itself after `demo idle <min>` minutes of nobody
+touching the cube on the weather screen (0 = never, the default). It ends on the button, any flip (which then does
+what a flip does), a shake or a roll, a voice command, a console command, or a Claude Code session that needs you.
+
+Before giving the cube away: `xmas left 3` (the counter is used up by testing), set the greeting, and optionally
+record a phrase into `new_year`. Previews on the PC without the board: `tools/xmas_preview` (GIF of the scene, WAV of
+the tune, same code / same formula).
+
 ## Web interface
 
 `Web.h` serves one embedded page (no files needed on the eMMC) at `http://cubitch.local/` or the cube's IP:
@@ -213,7 +254,7 @@ The access point closes once the cube is on the home network. There is no authen
 ## Console
 
 `help` lists everything: `status`, `wifi`, `loc`, `weather`, `face`, `min`, `rot`, `axis`, `imu`, `pause`,
-`stop`, `vol`, `bl`, `beep`, `alarm`, `mic`, `memes`, `play`.
+`stop`, `vol`, `bl`, `beep`, `alarm`, `mic`, `memes`, `play`, `say`, `phrases`.
 
 ## Roadmap
 
@@ -227,7 +268,7 @@ The access point closes once the cube is on the home network. There is no authen
    `Sound` gives up the I2S RX channel to ESP_SR.
 4. **Cloud assistant (optional)**: push-to-talk through the button, audio to a speech API, reply spoken through
    the speaker. Separate module, API key in `Secrets.h`; needed for Russian or free-form questions.
-5. Sound clips for memes (WAV next to the `.cba`), OTA updates. (Statistics of finished timers: done, `Stats.h`.)
+5. ~~Sound clips~~ (done: voice phrases per event, see above), OTA updates. (Statistics of finished timers: done, `Stats.h`.)
 
 ## Not verified yet
 

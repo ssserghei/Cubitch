@@ -44,11 +44,12 @@ class Memes {
     slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
     esp_vfs_fat_sdmmc_mount_config_t cfg = {};
     cfg.format_if_mount_failed = allowFormat;  // a blank eMMC gets a FAT32 volume on first boot
-    cfg.max_files = 4;
+    cfg.max_files = 6;  // meme + phrase + upload + 8 Ball list, with room to spare
     cfg.allocation_unit_size = 32 * 1024;
     esp_err_t e = esp_vfs_fat_sdmmc_mount(EMMC_MOUNT, &host, &slot, &cfg, &card);
     if (e != ESP_OK) { err = esp_err_to_name(e); return false; }
     mkdir(MEME_ROOT, 0777);
+    mkdir(EMMC_MOUNT "/sounds", 0777);  // voice phrases, see Sound.h
     strip = (uint8_t *)heap_caps_malloc(STRIP_ROWS * 240 * 2, MALLOC_CAP_DMA);
     mounted = strip != nullptr;
     if (!mounted) err = "no RAM for the strip buffer";
