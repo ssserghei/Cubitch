@@ -442,7 +442,8 @@ static void renderDemo(uint32_t now) {
       break;
     }
     case Demo::CLAUDE: {  // a pretend session: working on something, then done
-      static ClaudeLink::Session s;
+      static ClaudeLink demoLink;  // its own link, so the real sessions are not shown or touched
+      ClaudeLink::Session &s = demoLink.sessions[0];
       bool done = e >= 5500;
       memset(&s, 0, sizeof s);
       s.used = true;
@@ -452,7 +453,8 @@ static void renderDemo(uint32_t now) {
       strcpy(s.tool, done ? "" : "Edit");
       strncpy(s.note, done ? (settings.russian ? "Ёлка наряжена!" : "The tree is decorated!") : "Festive.h", sizeof s.note - 1);
       s.since = s.updated = now - e + (done ? 5500 : 0);
-      ui.showClaude(s, done ? 0 : 1, 0, 0xDE30 + done, now);
+      demoLink.version = 0xDE30 + done;  // a full redraw when it turns DONE
+      ui.showClaude(demoLink, s, now);
       break;
     }
     case Demo::MEME:
