@@ -1205,15 +1205,18 @@ static void claudeSignal(ClaudeLink::Signal sig) {
   if (focus.dndOn()) return;  // do not disturb: the screen shows it later, no sound now
   if (talk.busy() && sig == ClaudeLink::SIG_REMIND) return;  // nothing beeps into the microphone
   if (orient.face() != FACE_DOWN) ui.wake();
-  static const Sound::Note needYou[] = {{988, 110}, {0, 50}, {988, 110}, {0, 50}, {1319, 260}};
-  static const Sound::Note nudge[] = {{988, 90}, {1319, 160}};
-  static const Sound::Note finished[] = {{784, 90}, {988, 90}, {1175, 90}, {1568, 240}};
-  static const Sound::Note failed[] = {{330, 180}, {262, 320}};
+  // Melodies when there is no spoken phrase for the event (tools/claude_phrases.py makes those). Each one has its
+  // own shape so they are told apart without looking: needs you = a doorbell "ding-dong" and a rising "?",
+  // reminder = a soft double knock, done = a bright rising "ta-da", error = a sad falling "wah-wah".
+  static const Sound::Note needYou[] = {{1568, 220}, {1245, 320}, {0, 140}, {1397, 110}, {1865, 260}};
+  static const Sound::Note nudge[] = {{1245, 70}, {0, 80}, {1245, 70}};
+  static const Sound::Note finished[] = {{784, 80}, {1047, 80}, {1319, 80}, {1568, 90}, {0, 50}, {2093, 380}};
+  static const Sound::Note failed[] = {{494, 220}, {466, 220}, {440, 220}, {415, 520}};
   switch (sig) {
-    case ClaudeLink::SIG_WAITING: if (!say("claude_waiting")) sound.play(needYou, 5); if (!calStep) meme("claude_waiting", true); break;
-    case ClaudeLink::SIG_REMIND: if (!say("claude_remind")) sound.play(nudge, 2); if (!calStep) meme("claude_waiting", true); break;
-    case ClaudeLink::SIG_DONE: if (!say("claude_done")) sound.play(finished, 4); if (!calStep) meme("claude_done", true); break;
-    case ClaudeLink::SIG_ERROR: if (!say("claude_error")) sound.play(failed, 2); if (!calStep) meme("claude_error", true); break;
+    case ClaudeLink::SIG_WAITING: if (!say("claude_waiting")) sound.play(needYou, sizeof needYou / sizeof needYou[0]); if (!calStep) meme("claude_waiting", true); break;
+    case ClaudeLink::SIG_REMIND: if (!say("claude_remind")) sound.play(nudge, sizeof nudge / sizeof nudge[0]); if (!calStep) meme("claude_waiting", true); break;
+    case ClaudeLink::SIG_DONE: if (!say("claude_done")) sound.play(finished, sizeof finished / sizeof finished[0]); if (!calStep) meme("claude_done", true); break;
+    case ClaudeLink::SIG_ERROR: if (!say("claude_error")) sound.play(failed, sizeof failed / sizeof failed[0]); if (!calStep) meme("claude_error", true); break;
     default: break;
   }
 }
