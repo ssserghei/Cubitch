@@ -74,6 +74,27 @@ New owner: set a new token with `claude token <t>`, then `claude clear` to forge
 
 <br clear="right">
 
+### Cloud sessions (claude.ai/code, other computers)
+
+A cloud session cannot reach the cube on the home network, so its events go through a secret
+[ntfy.sh](https://ntfy.sh) channel: the hook in the repository's `.claude/settings.json` posts each event there
+(`tools/claude-hooks/cubitch_cloud_hook.py`), and the voice bridge on the home PC reads the channel and passes the
+events on to the cube (`cubitch_cloud_relay.py`). They show up as *<project> (cloud)*.
+
+1. The channel address is the `ntfy=` line in `tools/claude-hooks/cubitch-hook.conf` (gitignored); make one up with a
+   long random name if there is none: `ntfy=https://ntfy.sh/cubitch-<32 random hex characters>`. Restart the voice
+   bridge (`python tools/voice-bridge/autostart.py --restart`, or log off and on).
+2. In the cloud environment's settings on claude.ai/code, add the environment variable
+   `CUBITCH_NTFY=<the same address>`, and allow the domain `ntfy.sh` in its network access.
+3. The repository needs the hook: Cubitch has it. For another repository copy `.claude/settings.json` and
+   `tools/claude-hooks/cubitch_cloud_hook.py` into it (the script path in the settings is relative to the repo).
+
+Sent per event, nothing else: event name, a short session id, project, tool name, notification type and up to 90
+characters of the notification or of the last answer. No code, commands or file contents. Anyone who knows the
+channel address can read these, so keep it as secret as the cube's token. Locally the hook does nothing
+(`CUBITCH_NTFY` is not set there); local sessions keep reporting directly. Events sent while the PC is off are
+lost, and a cloud session's permission prompts cannot be answered from the cube.
+
 ## Setup
 
 <img src="docs/images/web_wifi.png" align="right" width="260" alt="Wi-Fi block of the web page in setup mode">

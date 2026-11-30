@@ -800,6 +800,12 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0", int(conf["port"])), make_handler(bridge))
     stop = threading.Event()
     threading.Thread(target=heartbeat, args=(bridge, stop), daemon=True).start()
+    try:  # Claude Code cloud sessions -> the cube (tools/claude-hooks/cubitch_cloud_relay.py), when a channel is set
+        sys.path.insert(0, os.path.join(HERE, "..", "claude-hooks"))
+        import cubitch_cloud_relay
+        cubitch_cloud_relay.start_background(log=lambda s: print(s, flush=True))
+    except Exception as e:
+        print(f"cloud relay not started: {e}", flush=True)
     bridge.speech.preload()
     print(f"Cubitch voice bridge {VERSION} on port {conf['port']}, Claude via {conf['backend']}, speech {conf['tts']}, "
           f"Whisper {conf['stt_model']}. Ctrl+C stops.", flush=True)
