@@ -123,6 +123,33 @@ class Screen {
   // Claude Code status, as on the cube. Top: one dot per known session, coloured by state. Middle: the session
   // that matters most - project, state, current tool or message, time in that state. Below: up to two more
   // sessions. Bottom: the creature. The ring spins while it works and blinks while it waits.
+  // A short celebration when a session finishes (DONE): confetti, fireworks and a drawn check mark in turn.
+  // Call celebrate() on the change, then drawCelebration() every loop pass while celebrating() is true.
+  static constexpr uint32_t CEL_MS = 3600;
+  void celebrate(const char *project) {
+    strlcpy(celProject, project, sizeof celProject);
+    celKind = celNext++ % 3;
+    celStart = millis();
+    celUntil = celStart + CEL_MS;
+    for (int i = 0; i < NP; i++) {
+      float a = rnd(0, 359) * PI / 180, v = rnd(25, 80) / 10.0f;
+      parts[i] = {v * sinf(a), -v * cosf(a) - 3.0f, hue(rnd(0, 359))};
+    }
+    for (int i = 0; i < 3; i++) { rocketX[i] = rnd(65, 175); rocketY[i] = rnd(65, 115); rocketC[i] = hue(rnd(0, 359)); }
+  }
+  bool celebrating(uint32_t now) const { return (int32_t)(celUntil - now) > 0; }
+  void drawCelebration(uint32_t now) {
+    uint32_t t = now - celStart;
+    screen = CELEBRATE;
+    g()->fillScreen(BLACK);
+    if (celKind == 0) confetti(t);
+    else if (celKind == 1) fireworks(t);
+    else checkmark(t);
+    int len = fitU(FONT_SMALL, celProject, 150);
+    drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, celProject, len) / 2, 196, celProject, len, WHITE);
+    flush();
+  }
+
   static uint16_t claudeColor(ClaudeLink::State s) {
     return s == ClaudeLink::WAITING ? ORANGE : s == ClaudeLink::ERROR ? RED : s == ClaudeLink::DONE ? GREEN : s == ClaudeLink::WORKING ? CYAN : GREY;
   }
@@ -226,7 +253,90 @@ class Screen {
   }
 
  private:
-  enum Kind : uint8_t { NONE, MESSAGE, IDLE, CLAUDE, NOTICE };
+  enum Kind : uint8_t { NONE, MESSAGE, IDLE, CLAUDE, NOTICE, CELEBRATE };
+  struct Part { float vx, vy; uint16_t c; };
+  static constexpr int NP = 90;
+  Part parts[NP];
+  char celProject[48] = "";
+  uint8_t celKind = 0, celNext = 0;
+  uint32_t celStart = 0, celUntil = 0;
+  int rocketX[3], rocketY[3];
+  uint16_t rocketC[3];
+
+  static int rnd(int a, int b) { return a + (int)(esp_random() % (uint32_t)(b - a + 1)); }
+  static uint16_t hue(int h) {
+    h = ((h % 360) + 360) % 360;
+    int f = (h % 60) * 255 / 60;
+    switch (h / 60) {
+      case 0: return rgb(255, f, 0);
+      case 1: return rgb(255 - f, 255, 0);
+      case 2: return rgb(0, 255, f);
+      case 3: return rgb(0, 255 - f, 255);
+      case 4: return rgb(f, 0, 255);
+      default: return rgb(255, 0, 255 - f);
+    }
+  }
+  static uint16_t dim(uint16_t c, int k) {  // k 0..256
+    if (k <= 0) return BLACK;
+    if (k > 256) k = 256;
+    return (((c >> 11) * k >> 8) << 11) | ((((c >> 5) & 63) * k >> 8) << 5) | ((c & 31) * k >> 8);
+  }
+  // Confetti bursts out of the centre and falls; "DONE!" in changing colours, the creature hops.
+  void confetti(uint32_t t) {
+    cCrit = -1;
+    critter(ClaudeLink::DONE, t, 140);
+    float f = t / 33.0f;
+    for (int i = 0; i < NP; i++) {
+      int x = 120 + lroundf(parts[i].vx * f), y = 110 + lroundf(parts[i].vy * f + 0.11f * f * f);
+      if (x < -4 || x > 244 || y > 244) continue;
+      bool flat = ((i + (int)(f / 3)) & 1);
+      g()->fillRect(x, y, flat ? 5 : 2, flat ? 2 : 5, parts[i].c);
+    }
+    int size = (t / 150) % 2 ? 5 : 4;
+    text("DONE!", 92 - size * 4, size, hue(t / 4));
+  }
+  // Three rockets go up one after another and burst into sparks that sink and fade.
+  void fireworks(uint32_t t) {
+    for (int r = 0; r < 3; r++) {
+      if (t < (uint32_t)r * 650) continue;
+      uint32_t tt = t - r * 650;
+      if (tt < 450) {
+        int y = 240 - (240 - rocketY[r]) * (int)tt / 450;
+        for (int k = 0; k < 4; k++) g()->fillRect(rocketX[r] - 1, y + k * 6, 3, 3, dim(YELLOW, 256 - k * 60));
+        continue;
+      }
+      uint32_t b = tt - 450;
+      if (b > 1700) continue;
+      float rad = 75 * (1 - expf(-(float)b / 280));
+      int k = 256 - (int)b * 256 / 1700;
+      for (int s = 0; s < 36; s++) {
+        float a = s * 10 * PI / 180;
+        int x = rocketX[r] + lroundf(rad * sinf(a)), y = rocketY[r] - lroundf(rad * cosf(a)) + b * b / 60000;
+        g()->fillRect(x - 1, y - 1, 3, 3, dim(s & 1 ? rocketC[r] : WHITE, k));
+      }
+    }
+    text("DONE!", 150, 4, GREEN);
+  }
+  // The ring fills with a turning rainbow, a fat check mark draws itself, green waves run out from the centre.
+  void checkmark(uint32_t t) {
+    for (int w = 0; w < 3; w++) {
+      if (t < 900 + w * 300u) continue;
+      int r = ((t - 900 - w * 300) % 900) * 100 / 900;
+      g()->drawCircle(120, 118, r, dim(GREEN, 256 - r * 2));
+      g()->drawCircle(120, 118, r + 1, dim(GREEN, 256 - r * 2));
+    }
+    int n = min(60, (int)(t * 60 / 700));
+    for (int i = 0; i < n; i++) ringSeg(i, 60, hue(i * 6 + t / 4));
+    const int px[3] = {80, 108, 164}, py[3] = {120, 148, 88};
+    float len = constrain(((int)t - 250) / 600.0f, 0.0f, 1.0f) * 123;
+    for (int s = 0; s < 2 && len > 0; s++) {
+      float seg = hypotf(px[s + 1] - px[s], py[s + 1] - py[s]), part = min(len, seg);
+      for (float u = 0; u <= part; u += 2)
+        g()->fillCircle(px[s] + (px[s + 1] - px[s]) * u / seg, py[s] + (py[s + 1] - py[s]) * u / seg, 8, GREEN);
+      len -= part;
+    }
+    if (t > 850) text("DONE!", 40, 3, WHITE);
+  }
   SPIClass spi{FSPI};
   Adafruit_GC9A01A tft{&spi, Pin::TFT_DC, Pin::TFT_CS, Pin::TFT_RST};
   GFXcanvas16 *canvas = nullptr;

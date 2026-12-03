@@ -57,6 +57,15 @@ static void onLine(const String &line) {
     case 'E': {
       // Keep the slots in place when nothing but the times changed, so the screen does not repaint every 2 s.
       bool changed = hash != lastHash;
+      // A session that has just become DONE gets a celebration (not the ones already done when DOP starts).
+      if (changed && lastSnapshot)
+        for (int i = 0; i < nIncoming; i++) {
+          if (incoming[i].state != ClaudeLink::DONE) continue;
+          bool was = false;
+          for (const ClaudeLink::Session &o : table.sessions)
+            if (o.used && o.state == ClaudeLink::DONE && !strcmp(o.project, incoming[i].project)) was = true;
+          if (!was) screen.celebrate(incoming[i].project);
+        }
       for (int i = 0; i < ClaudeLink::MAX; i++) {
         if (i < nIncoming) {
           if (changed) table.sessions[i] = incoming[i];
@@ -107,7 +116,8 @@ void loop() {
     if (now > 8000) info = "no link to MAIN";
   }
   screen.tick(now);
-  if (screen.noticeShown(now)) screen.drawNotice();
+  if (screen.celebrating(now)) screen.drawCelebration(now);
+  else if (screen.noticeShown(now)) screen.drawNotice();
   else if (const ClaudeLink::Session *top = table.top(now)) screen.showClaude(table, *top, now);
   else if (msgTitle.length()) screen.showMessage(msgTitle, msgLine, info);
   else screen.showIdle(table, info, now);
