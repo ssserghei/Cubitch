@@ -106,7 +106,8 @@ void loop() {
     main_.print("R\n");
     if (now > 8000) info = "no link to MAIN";
   }
-  if (screen.volumeShown(now)) screen.drawVolume();
+  screen.tick(now);
+  if (screen.noticeShown(now)) screen.drawNotice();
   else if (const ClaudeLink::Session *top = table.top(now)) screen.showClaude(table, *top, now);
   else if (msgTitle.length()) screen.showMessage(msgTitle, msgLine, info);
   else screen.showIdle(table, info, now);

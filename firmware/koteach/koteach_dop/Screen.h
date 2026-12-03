@@ -45,10 +45,22 @@ class Screen {
   }
   void invalidate() { screen = NONE; }
   // Battery at the top edge of every screen. soc -1 = no gauge (nothing drawn).
+  // charge: 0 not charging, 1 pre-charge, 2 charging, 3 full. When charging starts or stops a big notice shows it.
   void setBattery(int soc, int charge, bool usb) {
     if (soc == batSoc && charge == batCharge && usb == batUsb) return;
+    bool was = charging(), first = batSoc < 0 && !batUsb;
     batSoc = soc; batCharge = charge; batUsb = usb;
     dirty = true;
+    if (!first && soc >= 0 && charging() != was) {
+      char b[8];
+      snprintf(b, sizeof b, "%d%%", soc);
+      notice(charging() ? "CHARGING" : batCharge == 3 ? "CHARGED" : "ON BATTERY", b, charging() ? CYAN : batCharge == 3 ? GREEN : batColor(), soc);
+    }
+  }
+  // While charging the cells fill up again and again; call every loop pass.
+  void tick(uint32_t now) {
+    int phase = charging() ? (now / 400) % 6 : -1;
+    if (phase != batPhase) { batPhase = phase; dirty = true; }
   }
 
   // Setup message: a title and one line (Wi-Fi not set up, ...).
@@ -85,18 +97,25 @@ class Screen {
     flush();
   }
 
-  // A volume bar over whatever is on screen, for a moment.
-  void showVolume(uint8_t pct) { volPct = pct; volUntil = millis() + 1500; invalidate(); }
-  bool volumeShown(uint32_t now) const { return (int32_t)(volUntil - now) > 0; }
-  void drawVolume() {
-    if (screen != VOLUME) {
-      screen = VOLUME;
+  // A big notice over whatever is on screen for a moment: volume, charging started / stopped.
+  void showVolume(uint8_t pct) {
+    char b[8];
+    snprintf(b, sizeof b, "%u%%", pct);
+    notice("VOLUME", b, CYAN, pct);
+  }
+  void notice(const char *title, const char *value, uint16_t color, int pct) {
+    nTitle = title; nValue = value; nColor = color; nPct = pct;
+    nUntil = millis() + 2000;
+    invalidate();
+  }
+  bool noticeShown(uint32_t now) const { return (int32_t)(nUntil - now) > 0; }
+  void drawNotice() {
+    if (screen != NOTICE) {
+      screen = NOTICE;
       g()->fillScreen(BLACK);
-      text("VOLUME", 70, 2, GREY);
-      char b[8];
-      snprintf(b, sizeof b, "%u%%", volPct);
-      text(b, 100, 4, WHITE);
-      for (int i = 0; i < 60; i++) ringSeg(i, 60, i < volPct * 60 / 100 ? CYAN : DARK);
+      text(nTitle.c_str(), 70, 2, nColor);
+      text(nValue.c_str(), 100, 4, WHITE);
+      for (int i = 0; i < 60; i++) ringSeg(i, 60, i < nPct * 60 / 100 ? nColor : DARK);
     }
     flush();
   }
@@ -207,14 +226,17 @@ class Screen {
   }
 
  private:
-  enum Kind : uint8_t { NONE, MESSAGE, IDLE, CLAUDE, VOLUME };
+  enum Kind : uint8_t { NONE, MESSAGE, IDLE, CLAUDE, NOTICE };
   SPIClass spi{FSPI};
   Adafruit_GC9A01A tft{&spi, Pin::TFT_DC, Pin::TFT_CS, Pin::TFT_RST};
   GFXcanvas16 *canvas = nullptr;
   bool dirty = false;
   Kind screen = NONE;
-  uint8_t brightness = 80, volPct = 0;
-  uint32_t volUntil = 0;
+  uint8_t brightness = 80;
+  String nTitle, nValue;
+  uint16_t nColor = WHITE;
+  int nPct = 0;
+  uint32_t nUntil = 0;
   String mTitle, mLine, mInfo;
   int iKnown = -1;
   uint32_t cVersion = 0, cSecs = 0;
@@ -232,28 +254,37 @@ class Screen {
     }
     dirty = false;
   }
-  // A small battery and its percentage, centred at the top (the circle is about 80 px wide there).
-  int batSoc = -1, batCharge = 0;
+  // The battery and its percentage, centred at the top (the circle is about 85 px wide at y = 8).
+  //   charging   : cyan, a yellow lightning bolt in front, the cells fill up again and again
+  //   full on USB: green
+  //   on battery : white, yellow at 30 % and below, red at 15 % and below, no bolt
+  int batSoc = -1, batCharge = 0, batPhase = -1;
   bool batUsb = false;
+  bool charging() const { return batCharge == 1 || batCharge == 2; }
+  uint16_t batColor() const { return batSoc <= 15 ? RED : batSoc <= 30 ? YELLOW : WHITE; }
   void drawBattery() {
     Adafruit_GFX *t = canvas;
-    t->fillRect(90, 3, 60, 12, BLACK);
+    t->fillRect(80, 5, 80, 15, BLACK);
     if (batSoc < 0) return;
-    uint16_t c = batCharge == 3 ? GREEN : batSoc <= 15 ? RED : batSoc <= 30 ? YELLOW : WHITE;
+    bool chg = charging();
+    uint16_t c = chg ? CYAN : batCharge == 3 ? GREEN : batUsb ? GREEN : batColor();
     char b[8];
     snprintf(b, sizeof b, "%d%%", batSoc);
-    int tw = strlen(b) * 6, x = 120 - (20 + 4 + tw) / 2, y = 4;
-    t->drawRect(x, y, 18, 9, c);
-    t->fillRect(x + 18, y + 3, 2, 3, c);
-    t->fillRect(x + 2, y + 2, 14 * constrain(batSoc, 0, 100) / 100, 5, c);
-    if (batCharge == 1 || batCharge == 2) {  // a lightning bolt over the cells while charging
-      t->drawLine(x + 10, y + 1, x + 7, y + 5, BLACK);
-      t->drawLine(x + 7, y + 5, x + 11, y + 4, BLACK);
-      t->drawLine(x + 11, y + 4, x + 8, y + 8, BLACK);
+    const int bolt = chg ? 9 : 0, bw = 22, bh = 11, tw = strlen(b) * 6;
+    int x = 120 - (bolt + bw + 2 + 4 + tw) / 2, y = 7;
+    if (chg) {  // yellow lightning bolt
+      t->fillTriangle(x + 5, y - 1, x, y + 6, x + 4, y + 6, YELLOW);
+      t->fillTriangle(x + 3, y + 4, x + 7, y + 4, x + 2, y + 12, YELLOW);
+      x += bolt;
     }
+    t->drawRect(x, y, bw, bh, c);
+    t->fillRect(x + bw, y + 3, 2, bh - 6, c);
+    int level = constrain(batSoc, 0, 100);
+    if (chg) level = level + (100 - level) * (batPhase < 0 ? 0 : batPhase) / 5;  // filling up
+    t->fillRect(x + 2, y + 2, (bw - 4) * level / 100, bh - 4, c);
     t->setTextSize(1);
     t->setTextColor(c);
-    t->setCursor(x + 24, y + 1);
+    t->setCursor(x + bw + 6, y + 2);
     t->print(b);
   }
   void text(const char *s, int y, uint8_t size, uint16_t fg, int32_t bg = -1) {
