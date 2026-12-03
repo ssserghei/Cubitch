@@ -10,8 +10,9 @@ class Es8311 {
   bool begin(TwoWire &wire, uint8_t addr) {
     w = &wire;
     a = addr;
+    ok = true;
     w->beginTransmission(a);
-    if (w->endTransmission() != 0) return false;  // not on the bus: head not connected
+    if (w->endTransmission() != 0) return false;  // not on the bus (yet): head not connected or not powered up
     write(0x00, 0x1F);  // reset
     delay(20);
     write(0x00, 0x00);
@@ -51,10 +52,14 @@ class Es8311 {
 
  private:
   void write(uint8_t reg, uint8_t v) {
-    w->beginTransmission(a);
-    w->write(reg);
-    w->write(v);
-    if (w->endTransmission() != 0) ok = false;
+    for (int i = 0; i < 3; i++) {  // the bus runs over the flex to the head: retry a NACK before giving up
+      w->beginTransmission(a);
+      w->write(reg);
+      w->write(v);
+      if (w->endTransmission() == 0) return;
+      delay(5);
+    }
+    ok = false;
   }
   uint8_t read(uint8_t reg) {
     w->beginTransmission(a);

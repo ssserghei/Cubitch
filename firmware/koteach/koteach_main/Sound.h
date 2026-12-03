@@ -11,24 +11,31 @@ class Sound {
  public:
   struct Note { uint16_t hz; uint16_t ms; uint16_t hz2 = 0; uint8_t timbre = 0; };
 
-  // Returns false when the codec does not answer (head not connected) or I2S fails; the rest of the
-  // firmware works without sound.
+  // Starts I2S and the sound task, then sets up the codec. The codec on the head does not always answer on the
+  // first try after power-up (the bench sketches retry too), so a failed setup is retried by poll() every 5 s
+  // until it works. Returns whether the codec is set up.
   bool begin(uint8_t volumePct) {
+    vol = volumePct > 100 ? 100 : volumePct;
     pinMode(Pin::AMP_EN, OUTPUT);
     digitalWrite(Pin::AMP_EN, LOW);  // amplifier off while the codec starts: no pop
     i2s.setPins(Pin::I2S_BCLK, Pin::I2S_WS, Pin::I2S_DOUT, -1, Pin::I2S_MCLK);
     i2s.setTimeout(100);
     if (!i2s.begin(I2S_MODE_STD, Cfg::AUDIO_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) return false;
-    delay(10);  // MCLK running before the codec is set up
-    codecOk = codec.begin(Wire, Cfg::ES8311_ADDR);
-    if (!codecOk) return false;
-    setVolume(volumePct);
     queue = xQueueCreate(48, sizeof(Note));
     xTaskCreatePinnedToCore(taskEntry, "sound", 4096, this, 3, nullptr, 1);
-    digitalWrite(Pin::AMP_EN, HIGH);
     ok = true;
-    return true;
+    delay(20);  // MCLK running before the codec is set up
+    for (int i = 0; i < 20 && !setupCodec(); i++) delay(100);
+    return codecOk;
   }
+  // Retries the codec setup while it has not worked; call from the loop.
+  void poll() {
+    if (!ok || codecOk || millis() - lastTry < 5000) return;
+    setupCodec();
+  }
+  // Sets the codec up again (console "sound"), e.g. after the head was reconnected.
+  bool reinit() { codecOk = false; return setupCodec(); }
+  uint8_t tries() const { return attempts; }
   bool ready() const { return ok; }
   bool codecFound() const { return codecOk; }
   uint8_t volume() const { return vol; }
@@ -79,6 +86,19 @@ class Sound {
   Es8311 codec;
   QueueHandle_t queue = nullptr;
   volatile bool abort = false;
+  bool setupCodec() {
+    lastTry = millis();
+    attempts++;
+    digitalWrite(Pin::AMP_EN, LOW);
+    codecOk = codec.begin(Wire, Cfg::ES8311_ADDR);
+    if (!codecOk) return false;
+    codec.setVolume(vol);
+    digitalWrite(Pin::AMP_EN, HIGH);
+    return true;
+  }
+
   bool ok = false, codecOk = false;
+  uint32_t lastTry = 0;
+  uint8_t attempts = 0;
   uint8_t vol = 60;
 };

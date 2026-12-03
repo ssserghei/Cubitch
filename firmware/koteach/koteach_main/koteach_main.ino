@@ -164,7 +164,7 @@ static String statusJson() {
   uint32_t now = millis();
   String o = "{\"device\":\"koteach\",\"ip\":\"" + WiFi.localIP().toString() + "\",\"ssid\":\"" + esc(wifiSsid.c_str()) + "\",\"rssi\":" +
              WiFi.RSSI() + ",\"token\":\"" + token + "\",\"brightness\":" + brightness + ",\"volume\":" + volume + ",\"sound\":" +
-             (sound.ready() ? "true" : "false") + ",\"battery\":{\"soc\":" + power.state().soc + ",\"mv\":" + power.state().mv +
+             (sound.codecFound() ? "true" : "false") + ",\"battery\":{\"soc\":" + power.state().soc + ",\"mv\":" + power.state().mv +
              ",\"ma\":" + power.state().ma + ",\"charge\":" + (int)power.state().charge + ",\"usb\":" + (power.state().input ? "true" : "false") +
              "},\"claude\":{\"events\":" + claude.events + ",\"sessions\":[";
   bool first = true;
@@ -333,7 +333,7 @@ static bool runTest(const String &what) {
 static void printStatus() {
   Serial.printf("Koteach MAIN  Wi-Fi %s (%s)  http://%s/  token %s\r\n", wifiSsid.c_str(), WiFi.isConnected() ? "connected" : "not connected",
                 WiFi.localIP().toString().c_str(), token.c_str());
-  Serial.printf("sound %s (codec %s), volume %u%%, backlight %u%%\r\n", sound.ready() ? "ok" : "OFF", sound.codecFound() ? "found" : "not found",
+  Serial.printf("sound %s (codec %s after %u tries), volume %u%%, backlight %u%%\r\n", sound.ready() ? "ok" : "OFF", sound.codecFound() ? "set up" : "NOT answering", sound.tries(),
                 volume, brightness);
   const Power::State &b = power.state();
   static const char *const chargeName[] = {"not charging", "pre-charge", "charging", "full"};
@@ -361,6 +361,7 @@ static void command(String line) {
         "  vol <0..100>                volume\r\n"
         "  bright <0..100>             display backlight\r\n"
         "  test waiting|done|error|remind   play an event as if Claude Code sent it\r\n"
+        "  sound                       set the codec up again\r\n"
         "  off                         switch off (ship mode; press ON to switch on again)\r\n"
         "  dop reset | dop boot        restart DOP (the display MCU) / restart it into its ROM bootloader\r\n"
         "  reboot\r\n");
@@ -390,6 +391,9 @@ static void command(String line) {
   } else if (cmd == "dop") {
     resetDop(arg == "boot");
     Serial.println(arg == "boot" ? "DOP is in its bootloader: flash it through X11, then 'dop reset'" : "DOP restarted");
+  } else if (cmd == "sound") {
+    Serial.println(sound.reinit() ? "codec set up" : "codec does not answer");
+    sound.click();
   } else if (cmd == "off") {
     switchOff();
   } else if (cmd == "reboot") {
@@ -428,7 +432,7 @@ void setup() {
   loadSettings();
   Wire.begin(Pin::I2C_SDA, Pin::I2C_SCL, 100000);
   power.begin(Wire);
-  if (!sound.begin(volume)) Serial.println("sound: ES8311 not found on I2C (head connected?)");
+  if (!sound.begin(volume)) Serial.println("sound: ES8311 does not answer yet, retrying every 5 s");
   Serial.printf("\r\nKoteach MAIN, token %s. Type help.\r\n", token.c_str());
   sendAll();
   wifiBegin();
@@ -444,6 +448,7 @@ void loop() {
   claudeSignal(claude.tick(millis()));  // fresh: an event handled just above is newer than "now"
   pollButtons();
   pollBattery();
+  sound.poll();
   pollLed();
   pollDop();
   delay(2);
