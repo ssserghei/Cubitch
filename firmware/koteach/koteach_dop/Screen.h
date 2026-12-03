@@ -123,14 +123,15 @@ class Screen {
   // Claude Code status, as on the cube. Top: one dot per known session, coloured by state. Middle: the session
   // that matters most - project, state, current tool or message, time in that state. Below: up to two more
   // sessions. Bottom: the creature. The ring spins while it works and blinks while it waits.
-  // A short celebration when a session finishes (DONE): confetti, fireworks and a drawn check mark in turn.
+  // A short celebration when a session finishes (DONE). Every other one is the creature dancing under a disco ring;
+  // in between come confetti, fireworks and a drawn check mark.
   // Call celebrate() on the change, then drawCelebration() every loop pass while celebrating() is true.
   static constexpr uint32_t CEL_MS = 3600;
   void celebrate(const char *project) {
     strlcpy(celProject, project, sizeof celProject);
-    celKind = celNext++ % 3;
+    celKind = celNext++ % 6;
     celStart = millis();
-    celUntil = celStart + CEL_MS;
+    celUntil = celStart + (celKind % 2 == 0 ? 4800 : CEL_MS);
     for (int i = 0; i < NP; i++) {
       float a = rnd(0, 359) * PI / 180, v = rnd(25, 80) / 10.0f;
       parts[i] = {v * sinf(a), -v * cosf(a) - 3.0f, hue(rnd(0, 359))};
@@ -142,8 +143,9 @@ class Screen {
     uint32_t t = now - celStart;
     screen = CELEBRATE;
     g()->fillScreen(BLACK);
-    if (celKind == 0) confetti(t);
-    else if (celKind == 1) fireworks(t);
+    if (celKind % 2 == 0) dancer(t);
+    else if (celKind == 1) confetti(t);
+    else if (celKind == 3) fireworks(t);
     else checkmark(t);
     int len = fitU(FONT_SMALL, celProject, 150);
     drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, celProject, len) / 2, 196, celProject, len, WHITE);
@@ -280,6 +282,48 @@ class Screen {
     if (k <= 0) return BLACK;
     if (k > 256) k = 256;
     return (((c >> 11) * k >> 8) << 11) | ((((c >> 5) & 63) * k >> 8) << 5) | ((c & 31) * k >> 8);
+  }
+  // The creature, big (7 px cells), dancing to ~100 bpm: sways with one arm up, then both, squats and jumps,
+  // winks; disco lights run round the ring and notes float up.
+  void dancer(uint32_t t) {
+    const int P = 7, beat = t / 300, b8 = beat % 8;
+    for (int i = 0; i < 60; i++) ringSeg(i, 60, (i / 4 + beat) % 3 == 0 ? hue(i * 6 + beat * 40) : DARK);
+    for (int k = 0; k < 3; k++) {  // notes
+      int ph = (t + k * 700) % 2100, x = 50 + k * 70 + lroundf(8 * sinf(ph / 200.0f)), y = 175 - ph * 110 / 2100;
+      uint16_t c = dim(hue(k * 120 + t / 5), 256 - ph * 160 / 2100);
+      g()->fillCircle(x, y, 3, c);
+      g()->drawFastVLine(x + 3, y - 11, 11, c);
+      g()->drawLine(x + 3, y - 11, x + 8, y - 6, c);
+    }
+    // pose per beat: lean (-1 left, 1 right), arms (0 down, 1 out, 2 up), squat / jump
+    static const int8_t lean[8] = {-1, 1, -1, 1, 0, 0, 0, 0};
+    static const uint8_t armL[8] = {2, 0, 2, 2, 1, 2, 1, 2}, armR[8] = {0, 2, 2, 2, 1, 2, 1, 2};
+    bool squat = b8 == 4 || b8 == 6, jump = b8 == 5 || b8 == 7;
+    int dx = lean[b8] * P * 2, dy = squat ? P : jump ? -2 * P : 0;
+    const int X0 = 120 - 6 * P + dx, Y0 = 86 + dy;
+    const uint16_t FUR = rgb(222, 122, 86), INK = rgb(34, 18, 12);
+    auto cell = [&](int cx, int cy, uint16_t c) { g()->fillRect(X0 + cx * P, Y0 + cy * P, P, P, c); };
+    static const char *const body[6] = {"..o......o..", "..oooooooo..", ".oooooooooo.", ".oooooooooo.", ".oooooooooo.", ".oooooooooo."};
+    for (int y = 0; y < 6; y++)
+      for (int x = 0; x < 12; x++)
+        if (body[y][x] == 'o') cell(x, y, FUR);
+    auto arm = [&](int side, int pose) {  // side 0 left, 1 right; x mirrored for the right arm
+      auto c = [&](int x, int y) { cell(side ? 11 - x : x, y, FUR); };
+      if (pose == 0) c(0, 4);
+      else if (pose == 1) { c(0, 3); c(-1, 3); }
+      else { c(0, 2); c(-1, 1); c(-1, 0); }
+    };
+    arm(0, armL[b8]);
+    arm(1, armR[b8]);
+    if (squat) { cell(1, 6, FUR); cell(2, 6, FUR); cell(9, 6, FUR); cell(10, 6, FUR); }
+    else if (jump) { cell(3, 6, FUR); cell(8, 6, FUR); cell(3, 7, FUR); cell(8, 7, FUR); }
+    else { cell(2, 6, FUR); cell(9, 6, FUR); cell(1 + (lean[b8] < 0), 7, FUR); cell(2 + (lean[b8] < 0), 7, FUR); cell(9 - (lean[b8] > 0), 7, FUR); cell(10 - (lean[b8] > 0), 7, FUR); }
+    for (int e : {3, 8}) {
+      if (b8 == 7 && e == 8) { cell(e - 1, 3, INK); cell(e, 3, INK); cell(e + 1, 3, INK); }  // wink
+      else { cell(e, 2, INK); cell(e - 1, 3, INK); cell(e + 1, 3, INK); }
+    }
+    if (jump) { cell(5, 4, INK); cell(6, 4, INK); }  // "yay"
+    text("DONE!", 34, 3, hue(t / 3));
   }
   // Confetti bursts out of the centre and falls; "DONE!" in changing colours, the creature hops.
   void confetti(uint32_t t) {
