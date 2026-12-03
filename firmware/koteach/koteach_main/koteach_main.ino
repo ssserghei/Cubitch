@@ -35,10 +35,15 @@ static uint8_t volume = 60, brightness = 80;
 static bool webStarted = false;
 
 // ---------- settings ----------
+static String unbracket(String v) {
+  v.trim();
+  if (v.length() >= 2 && v[0] == '<' && v[v.length() - 1] == '>') v = v.substring(1, v.length() - 1);
+  return v;
+}
 static void loadSettings() {
   prefs.begin("koteach", false);
-  wifiSsid = prefs.getString("ssid", "");
-  wifiPass = prefs.getString("pass", "");
+  wifiSsid = unbracket(prefs.getString("ssid", ""));
+  wifiPass = unbracket(prefs.getString("pass", ""));
 #ifdef WIFI_SSID
   if (wifiSsid.isEmpty()) { wifiSsid = WIFI_SSID; wifiPass = WIFI_PASSWORD; }
 #endif
@@ -334,8 +339,8 @@ static void command(String line) {
     printStatus();
   } else if (cmd == "wifi") {
     int s2 = arg.indexOf(' ');
-    wifiSsid = s2 < 0 ? arg : arg.substring(0, s2);
-    wifiPass = s2 < 0 ? "" : arg.substring(s2 + 1);
+    wifiSsid = unbracket(s2 < 0 ? arg : arg.substring(0, s2));
+    wifiPass = unbracket(s2 < 0 ? "" : arg.substring(s2 + 1));
     prefs.putString("ssid", wifiSsid);
     prefs.putString("pass", wifiPass);
     WiFi.disconnect();
@@ -375,9 +380,15 @@ static void pollConsole() {
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '\r' || c == '\n') {
-      if (buf.length()) command(buf);
+      if (buf.length()) { Serial.print("\r\n"); command(buf); }
       buf = "";
-    } else if (buf.length() < 200) buf += c;
+    } else if ((c == 8 || c == 127) && buf.length()) {
+      buf.remove(buf.length() - 1);
+      Serial.print("\b \b");
+    } else if (c >= 32 && buf.length() < 200) {
+      buf += c;
+      Serial.print(c);  // echo: serial monitors do not show what is typed
+    }
   }
 }
 
