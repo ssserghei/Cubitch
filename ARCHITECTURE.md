@@ -180,7 +180,7 @@ always exit 0. They add the project name (`?project=` or the `X-Cubitch-Project`
 `origin` so that worktrees show their repository; without it the cube falls back to the folder name in `cwd`.
 
 **Several devices.** The same events can go to more than one device at once, for example the cube and the Koteach
-cat (its firmware takes the same `POST /api/claude` with the same token header). In `tools/claude-hooks/cubitch-hook.conf`
+cat (`firmware/koteach`; its firmware takes the same `POST /api/claude` with the same token header). In `tools/claude-hooks/cubitch-hook.conf`
 repeat `url=`, each followed by that device's `token=` (a `url=` without one uses the first token):
 
 ```
