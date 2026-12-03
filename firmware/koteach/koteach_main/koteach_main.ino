@@ -194,6 +194,14 @@ static void startWeb() {
     bool ok = runTest(web.arg("event"));
     web.send(ok ? 200 : 400, "application/json", ok ? "{\"ok\":true}" : "{\"error\":\"event?\"}");
   });
+  web.on("/api/i2c", HTTP_GET, [] {  // which addresses answer: 18 ES8311 and 40..43 ES7210 (head), 55 gauge, 6B charger
+    String o = "{\"found\":[";
+    for (uint8_t a = 8; a < 0x78; a++) {
+      Wire.beginTransmission(a);
+      if (Wire.endTransmission() == 0) o += String(o.endsWith("[") ? "" : ",") + "\"0x" + String(a, HEX) + "\"";
+    }
+    web.send(200, "application/json", o + "],\"codec\":" + (sound.reinit() ? "true" : "false") + "}");
+  });
   web.on("/api/off", HTTP_POST, [] {
     web.send(200, "application/json", "{\"ok\":true}");
     delay(100);
