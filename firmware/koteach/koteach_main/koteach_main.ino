@@ -18,6 +18,7 @@
 #include "Config.h"
 #include "Sound.h"
 #include "Power.h"
+#include "Page.h"
 #if __has_include("Secrets.h")
 #include "Secrets.h"  // optional: #define WIFI_SSID "..." / #define WIFI_PASSWORD "..."
 #endif
@@ -33,6 +34,11 @@ static KLink::LineReader dopIn;
 static String wifiSsid, wifiPass, token;
 static uint8_t volume = 60, brightness = 80;
 static bool webStarted = false;
+
+static void changeVolume(int delta);
+static void setBrightness(int pct);
+static bool runTest(const String &what);
+static void switchOff();
 
 // ---------- settings ----------
 static String unbracket(String v) {
@@ -156,7 +162,8 @@ static String esc(const char *s) {
 }
 static String statusJson() {
   uint32_t now = millis();
-  String o = "{\"device\":\"koteach\",\"ip\":\"" + WiFi.localIP().toString() + "\",\"volume\":" + volume + ",\"sound\":" +
+  String o = "{\"device\":\"koteach\",\"ip\":\"" + WiFi.localIP().toString() + "\",\"ssid\":\"" + esc(wifiSsid.c_str()) + "\",\"rssi\":" +
+             WiFi.RSSI() + ",\"token\":\"" + token + "\",\"brightness\":" + brightness + ",\"volume\":" + volume + ",\"sound\":" +
              (sound.ready() ? "true" : "false") + ",\"battery\":{\"soc\":" + power.state().soc + ",\"mv\":" + power.state().mv +
              ",\"ma\":" + power.state().ma + ",\"charge\":" + (int)power.state().charge + ",\"usb\":" + (power.state().input ? "true" : "false") +
              "},\"claude\":{\"events\":" + claude.events + ",\"sessions\":[";
@@ -175,13 +182,20 @@ static void startWeb() {
   web.collectHeaders(headers, 2);
   web.on("/api/claude", HTTP_POST, handleClaude);
   web.on("/api/status", HTTP_GET, [] { web.send(200, "application/json", statusJson()); });
-  web.on("/", HTTP_GET, [] {
-    web.send(200, "text/html; charset=utf-8",
-             "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Koteach</title>"
-             "<body style='font-family:sans-serif;max-width:40em;margin:2em auto'><h2>Koteach: Claude Code</h2>"
-             "<p>Add these two lines to <code>tools/claude-hooks/cubitch-hook.conf</code> in the Cubitch repository:</p><pre>url=http://" +
-                 WiFi.localIP().toString() + "\ntoken=" + token +
-                 "</pre><p><a href=/api/status>status (JSON)</a></p>");
+  web.on("/", HTTP_GET, [] { web.send_P(200, "text/html; charset=utf-8", PAGE_HTML); });
+  web.on("/api/set", [] {  // ?bright=0..100 &vol=0..100
+    if (web.hasArg("bright")) setBrightness(web.arg("bright").toInt());
+    if (web.hasArg("vol")) changeVolume(constrain(web.arg("vol").toInt(), 0, 100) - volume);
+    web.send(200, "application/json", "{\"ok\":true}");
+  });
+  web.on("/api/test", HTTP_POST, [] {  // ?event=waiting|done|error|remind|clear
+    bool ok = runTest(web.arg("event"));
+    web.send(ok ? 200 : 400, "application/json", ok ? "{\"ok\":true}" : "{\"error\":\"event?\"}");
+  });
+  web.on("/api/off", HTTP_POST, [] {
+    web.send(200, "application/json", "{\"ok\":true}");
+    delay(100);
+    switchOff();
   });
   web.begin();
   MDNS.begin("koteach");
@@ -300,6 +314,21 @@ static void pollLed() {
   digitalWrite(Pin::LED, lit ? HIGH : LOW);
 }
 
+static void setBrightness(int pct) {
+  brightness = constrain(pct, 0, 100);
+  prefs.putUChar("bright", brightness);
+  dop.printf("B\t%u\n", brightness);
+}
+// Plays an event as if Claude Code sent it (session "koteach-test"); "clear" removes that session again.
+static bool runTest(const String &what) {
+  if (what == "remind") { claudeSignal(ClaudeLink::SIG_REMIND); return true; }
+  String ev = what == "waiting" ? "PermissionRequest\",\"tool_name\":\"Bash" : what == "done" ? "Stop\",\"last_assistant_message\":\"All done." :
+              what == "error" ? "StopFailure" : what == "clear" ? "SessionEnd" : "";
+  if (!ev.length()) return false;
+  claudeSignal(claude.handle("{\"hook_event_name\":\"" + ev + "\",\"session_id\":\"test\",\"cwd\":\"/koteach-test\"}", millis()));
+  return true;
+}
+
 // ---------- console ----------
 static void printStatus() {
   Serial.printf("Koteach MAIN  Wi-Fi %s (%s)  http://%s/  token %s\r\n", wifiSsid.c_str(), WiFi.isConnected() ? "connected" : "not connected",
@@ -355,15 +384,9 @@ static void command(String line) {
   } else if (cmd == "vol") {
     changeVolume(arg.toInt() - volume);
   } else if (cmd == "bright") {
-    brightness = constrain(arg.toInt(), 0, 100);
-    prefs.putUChar("bright", brightness);
-    dop.printf("B\t%u\n", brightness);
+    setBrightness(arg.toInt());
   } else if (cmd == "test") {
-    String ev = arg == "waiting" ? "PermissionRequest\",\"tool_name\":\"Bash" : arg == "done" ? "Stop\",\"last_assistant_message\":\"All done." :
-                arg == "error" ? "StopFailure" : "";
-    if (arg == "remind") claudeSignal(ClaudeLink::SIG_REMIND);
-    else if (ev.length()) claudeSignal(claude.handle("{\"hook_event_name\":\"" + ev + "\",\"session_id\":\"test\",\"cwd\":\"/koteach-test\"}", millis()));
-    else Serial.println("test waiting|done|error|remind");
+    if (!runTest(arg)) Serial.println("test waiting|done|error|remind|clear");
   } else if (cmd == "dop") {
     resetDop(arg == "boot");
     Serial.println(arg == "boot" ? "DOP is in its bootloader: flash it through X11, then 'dop reset'" : "DOP restarted");

@@ -11,6 +11,8 @@ voice).
 - **Buttons:** VOL+ / VOL- volume; any button stops the reminders of a waiting session; **hold ON for 2 s = off**
   (charger ship mode, the battery is cut off). A press on ON switches it on again. With USB plugged in the cat cannot
   switch off (the charger keeps it powered); the screen says so.
+- **Web page** at `http://<address>/`: brightness and volume sliders, battery and charging, sessions, test buttons,
+  switch off, the lines for `cubitch-hook.conf`.
 - **LED:** blinks while a session waits for you, on after an error.
 
 ## Which chip does what (from the schematics)
