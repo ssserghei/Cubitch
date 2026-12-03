@@ -12,6 +12,7 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <Wire.h>
 #include <Claude.h>
 #include <KoteachLink.h>
@@ -34,6 +35,7 @@ static KLink::LineReader dopIn;
 static String wifiSsid, wifiPass, token;
 static uint8_t volume = 60, brightness = 80;
 static bool webStarted = false;
+static bool otaAllowed = false;
 
 static void changeVolume(int delta);
 static void setBrightness(int pct);
@@ -197,6 +199,30 @@ static void startWeb() {
     delay(100);
     switchOff();
   });
+  // Firmware over Wi-Fi: POST /update?token=... with the .bin as multipart "firmware" (the page, or flash.ps1 main <ip>).
+  web.on(
+      "/update", HTTP_POST,
+      [] {
+        bool ok = otaAllowed && !Update.hasError();
+        web.send(ok ? 200 : 500, "text/plain", ok ? "OK, restarting\n" : otaAllowed ? "update failed\n" : "wrong token\n");
+        if (ok) { delay(300); ESP.restart(); }
+      },
+      [] {
+        HTTPUpload &u = web.upload();
+        if (u.status == UPLOAD_FILE_START) {
+          otaAllowed = web.arg("token") == token;
+          if (!otaAllowed) return;
+          Serial.printf("OTA: %s\r\n", u.filename.c_str());
+          if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+        } else if (u.status == UPLOAD_FILE_WRITE && otaAllowed) {
+          if (Update.write(u.buf, u.currentSize) != u.currentSize) Update.printError(Serial);
+        } else if (u.status == UPLOAD_FILE_END && otaAllowed) {
+          if (Update.end(true)) Serial.printf("OTA: %u bytes, restarting\r\n", u.totalSize);
+          else Update.printError(Serial);
+        } else if (u.status == UPLOAD_FILE_ABORTED && otaAllowed) {
+          Update.abort();
+        }
+      });
   web.begin();
   MDNS.begin("koteach");
   MDNS.addService("http", "tcp", 80);

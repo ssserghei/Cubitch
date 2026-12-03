@@ -32,6 +32,8 @@ button.red{background:#5a1f1f}pre{background:#0b0b0b;padding:10px;border-radius:
 <button onclick="test('waiting')">NEEDS YOU</button><button onclick="test('done')">DONE</button>
 <button onclick="test('error')">ERROR</button><button onclick="test('remind')">напоминание</button><button onclick="test('clear')">очистить</button>
 <button class=red onclick="off()">Выключить</button></div>
+<div class=card><h2>Прошивка MAIN по Wi-Fi</h2>
+<input type=file id=fw accept=".bin"> <button onclick="ota()">Прошить</button> <span id=otaS class=muted></span></div>
 <div class=card><h2>Хуки</h2><div class=muted>В <code>tools/claude-hooks/cubitch-hook.conf</code> репозитория Cubitch:</div><pre id=conf></pre>
 <div class=muted id=net></div></div>
 <script>
@@ -55,7 +57,7 @@ async function refresh(){
     }
     const ss=d.claude.sessions;
     $('sessions').innerHTML=ss.length?ss.map(s=>`<div class=s><span class=dot style="background:${colors[s.state]}"></span><div class=grow><div><b>${esc(s.project)}</b> · ${s.state}</div><div class=muted>${esc(s.state=='working'?s.tool:s.note)}</div></div><span class=muted>${age(s.secs)}</span></div>`).join(''):'нет активных сессий';
-    $('conf').textContent='url=http://'+d.ip+'\ntoken='+d.token;
+    tok=d.token;$('conf').textContent='url=http://'+d.ip+'\ntoken='+d.token;
     $('net').textContent='Wi-Fi '+d.ssid+', '+d.rssi+' dBm · событий: '+d.claude.events;
   }catch(e){}
 }
@@ -65,6 +67,10 @@ for(const k of ['bright','vol']){
   el.onchange=()=>{fetch('/api/set?'+k+'='+el.value,{method:'POST'});setTimeout(()=>typing[k]=0,1500)};
 }
 function test(e){fetch('/api/test?event='+e,{method:'POST'}).then(refresh)}
+let tok='';
+async function ota(){const f=$('fw').files[0];if(!f)return;const fd=new FormData();fd.append('firmware',f);
+  $('otaS').textContent='загрузка...';
+  try{const r=await fetch('/update?token='+tok,{method:'POST',body:fd});$('otaS').textContent=await r.text()}catch(e){$('otaS').textContent='ошибка'}}
 function off(){if(confirm('Выключить кота? Включается кнопкой ON.'))fetch('/api/off',{method:'POST'})}
 refresh();setInterval(refresh,2000);
 </script></body></html>)HTML";
