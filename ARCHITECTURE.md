@@ -179,6 +179,21 @@ The hook scripts (`tools/claude-hooks/`) forward stdin unchanged, run as async h
 always exit 0. They add the project name (`?project=` or the `X-Cubitch-Project` header), taken from the git remote
 `origin` so that worktrees show their repository; without it the cube falls back to the folder name in `cwd`.
 
+**Several devices.** The same events can go to more than one device at once, for example the cube and the Koteach
+cat (its firmware takes the same `POST /api/claude` with the same token header). In `tools/claude-hooks/cubitch-hook.conf`
+repeat `url=`, each followed by that device's `token=` (a `url=` without one uses the first token):
+
+```
+url=http://192.168.1.21
+token=<cube token>
+url=http://192.168.1.40
+token=<koteach token>
+```
+
+`CUBITCH_URL` may hold several addresses separated by spaces or commas (all with `CUBITCH_TOKEN`). The hook scripts
+and the cloud relay post to all devices in parallel, so a device that is switched off does not delay the others and a
+hook still ends within about 2 s. The voice bridge keeps talking to the first device only, the cube.
+
 ## Gestures
 
 `gestureDetect()` in the sketch works on the chip's own axes at 40 Hz, so it needs no calibration:

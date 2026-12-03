@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relay on the home PC: Claude Code CLOUD sessions -> the cube.
+"""Relay on the home PC: Claude Code CLOUD sessions -> the cube (and every other device in cubitch-hook.conf).
 
 Cloud sessions post their events to a secret ntfy.sh channel (cubitch_cloud_hook.py). This relay listens to the
 channel and posts every event to the cube's /api/claude, like a local hook does, with the session shown as
@@ -34,17 +34,32 @@ def tls():
 
 
 def load_conf():
+    """url / token / ntfy, plus "devices": [(url, token), ...] - every device that gets the events. cubitch-hook.conf
+    may list several devices, each url= followed by its own token= (a url= without one uses the first token)."""
     conf = {"url": "", "token": "", "ntfy": ""}
+    devices = []
     path = os.path.join(HERE, "cubitch-hook.conf")
     if os.path.exists(path):
         with open(path, encoding="utf-8-sig") as f:
             for line in f:
                 if "=" in line and not line.strip().startswith("#"):
                     k, v = line.split("=", 1)
-                    if k.strip().lower() in conf:
-                        conf[k.strip().lower()] = v.strip()
+                    k, v = k.strip().lower(), v.strip()
+                    if k == "url":
+                        devices.append([v, ""])
+                    elif k == "token" and devices and not devices[-1][1]:
+                        devices[-1][1] = v
+                    if k in conf and not conf[k]:
+                        conf[k] = v
     for k in conf:
         conf[k] = os.environ.get("CUBITCH_" + k.upper(), conf[k])
+    if os.environ.get("CUBITCH_URL"):
+        devices = [[u, ""] for u in conf["url"].replace(",", " ").replace(";", " ").split()]
+        conf["url"] = devices[0][0] if devices else ""
+    if os.environ.get("CUBITCH_TOKEN"):
+        for d in devices:
+            d[1] = conf["token"]
+    conf["devices"] = [(u, t or conf["token"]) for u, t in devices]
     return conf
 
 
@@ -65,15 +80,24 @@ def to_cube(conf, msg, log=print):
         "last_assistant_message": m.get("m", ""),
     }
     project = str(m.get("p") or "?")[:28] + " (cloud)"
-    url = conf["url"].rstrip("/") + "/api/claude?project=" + urllib.parse.quote(project)
-    req = urllib.request.Request(url, data=json.dumps(event).encode("utf-8"), method="POST",
-                                 headers={"Content-Type": "application/json", "X-Cubitch-Token": conf["token"]})
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        opener.open(req, timeout=4).close()
-        log(f"cloud: {m.get('p')} {m['e']} {m.get('t', '')}")
-    except Exception as e:
-        log(f"cloud: cube not reachable ({e})")
+    body = json.dumps(event).encode("utf-8")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def post(url, token):
+        req = urllib.request.Request(url.rstrip("/") + "/api/claude?project=" + urllib.parse.quote(project), data=body,
+                                     method="POST", headers={"Content-Type": "application/json", "X-Cubitch-Token": token})
+        try:
+            opener.open(req, timeout=4).close()
+            log(f"cloud: {m.get('p')} {m['e']} {m.get('t', '')} -> {url}")
+        except Exception as e:
+            log(f"cloud: {url} not reachable ({e})")
+
+    # every device at once, so one that is switched off does not delay the others
+    threads = [threading.Thread(target=post, args=d, daemon=True) for d in conf.get("devices") or [(conf["url"], conf["token"])]]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(5)
 
 
 def run(conf=None, stop=None, log=print):

@@ -133,6 +133,7 @@ def load_conf(path=None):
     for f in files:
         if not os.path.exists(f):
             continue
+        seen = set()
         with open(f, encoding="utf-8-sig") as fh:
             for line in fh:
                 line = line.strip()
@@ -141,11 +142,16 @@ def load_conf(path=None):
                 k, v = line.split("=", 1)
                 k = k.strip().lower()
                 k = {"url": "cube_url"}.get(k, k)
+                # cubitch-hook.conf may list several devices (url= / token= pairs, see the hook scripts): the
+                # bridge talks to the first one, the cube; the others only get the hook events.
+                if f == files[0] and k in seen:
+                    continue
+                seen.add(k)
                 conf[k] = v.strip()
     for k in ("cube_url", "token"):
         env = os.environ.get("CUBITCH_" + ("URL" if k == "cube_url" else "TOKEN"))
         if env:
-            conf[k] = env
+            conf[k] = env.replace(",", " ").replace(";", " ").split()[0] if k == "cube_url" else env
     return conf
 
 
