@@ -96,9 +96,9 @@ void setup() {
 }
 
 void loop() {
-  uint32_t now = millis();
   while (main_.available())
     if (in.feed(main_.read())) onLine(in.line);
+  uint32_t now = millis();  // after the lines: their times must not lie in the future of "now"
   // MAIN silent for long (not started yet, restarted, link broken): ask again now and then
   static uint32_t lastAsk = 0;
   if (now - lastSnapshot > 5000 && now - lastAsk > 3000) {

@@ -418,7 +418,7 @@ void loop() {
   pollConsole();
   pollWifi();
   if (webStarted) web.handleClient();
-  claudeSignal(claude.tick(now));
+  claudeSignal(claude.tick(millis()));  // fresh: an event handled just above is newer than "now"
   pollButtons();
   pollBattery();
   pollLed();
