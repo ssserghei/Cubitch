@@ -202,6 +202,11 @@ static void startWeb() {
     }
     web.send(200, "application/json", o + "],\"codec\":" + (sound.reinit() ? "true" : "false") + "}");
   });
+  web.on("/api/clear", HTTP_POST, [] {  // forget all sessions (one stuck on NEEDS YOU); live ones come back with their next event
+    claude.clear();
+    claudeSignal(ClaudeLink::SIG_CHANGED);
+    web.send(200, "application/json", "{\"ok\":true}");
+  });
   web.on("/api/off", HTTP_POST, [] {
     web.send(200, "application/json", "{\"ok\":true}");
     delay(100);

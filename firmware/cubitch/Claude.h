@@ -6,7 +6,8 @@
 //
 //   SessionStart                                  -> idle (session known)
 //   UserPromptSubmit, PreToolUse, PostToolUse,
-//   PostToolUseFailure, SubagentStop              -> working (with the tool name)
+//   PostToolUseFailure, SubagentStop,
+//   PermissionDenied (auto mode said no)          -> working (with the tool name)
 //   PermissionRequest, Notification permission_prompt
 //     / elicitation_dialog / agent_needs_input    -> waiting for the user
 //   Notification idle_prompt                      -> reminder that it is still waiting / done
@@ -36,10 +37,11 @@ class ClaudeLink {
   // whose last hooks are cut off at exit) must not stay "working" on the screen. Silence is the only sign:
   //   thinking (between tools)  4 min without an event   -> idle
   //   inside a tool            20 min                    -> idle (builds and tests can run long)
-  //   waiting for the user      2 h                      -> idle
+  //   waiting for the user     30 min                    -> idle (a prompt answered or denied without a hook
+//                                                          event, e.g. an auto-denied call, must not hang there)
   //   idle                     30 min                    -> forgotten (it comes back with its next event)
   static constexpr uint32_t REMIND_MS = 30000, REMIND_FOR_MS = 10UL * 60000, THINKING_STALE_MS = 4UL * 60000,
-                            TOOL_STALE_MS = 20UL * 60000, WAITING_STALE_MS = 2UL * 3600000,
+                            TOOL_STALE_MS = 20UL * 60000, WAITING_STALE_MS = 30UL * 60000,
                             DONE_SHOWN_MS = 5UL * 60000, FORGET_MS = 30UL * 60000;
 
   static const char *stateName(State s) {
@@ -92,6 +94,10 @@ class ClaudeLink {
       set(s, WORKING, now);
       if (jsonStr(body, "tool_name", tool, sizeof tool)) strlcpy(s->tool, tool, sizeof s->tool);
       if (!strcmp(event, "PostToolUse")) strcpy(s->tool, "thinking");
+    } else if (!strcmp(event, "PermissionDenied")) {  // the prompt is gone: Claude goes on without the tool
+      if (s->state == WAITING) s->note[0] = 0;
+      set(s, WORKING, now);
+      strcpy(s->tool, "thinking");
     } else if (!strcmp(event, "PermissionRequest")) {
       set(s, WAITING, now);
       if (!s->ask[0] && jsonStr(body, "tool_name", tool, sizeof tool)) snprintf(s->note, sizeof s->note, "allow %s?", tool);

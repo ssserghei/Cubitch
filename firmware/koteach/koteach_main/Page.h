@@ -27,7 +27,8 @@ button.red{background:#5a1f1f}pre{background:#0b0b0b;padding:10px;border-radius:
 </div>
 <div class=card><h2>Батарея</h2><div class=bat><div class=cell id=cell><div class=fill id=fill></div></div><span id=soc>—</span><span id=chg class=muted></span></div>
 <div class=muted id=batx style="margin-top:6px"></div></div>
-<div class=card><h2>Сессии Claude Code</h2><div id=sessions class=muted>—</div></div>
+<div class=card><h2>Сессии Claude Code</h2><div id=sessions class=muted>—</div>
+<button onclick="fetch('/api/clear',{method:'POST'}).then(refresh)">сбросить все</button></div>
 <div class=card><h2>Проверка</h2>
 <button onclick="test('waiting')">NEEDS YOU</button><button onclick="test('done')">DONE</button>
 <button onclick="test('error')">ERROR</button><button onclick="test('remind')">напоминание</button><button onclick="test('clear')">очистить</button>

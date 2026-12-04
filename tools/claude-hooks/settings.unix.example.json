@@ -6,6 +6,7 @@
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "$HOME/Cubitch/tools/claude-hooks/cubitch-hook.sh", "async": true, "timeout": 5 }] }],
     "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "$HOME/Cubitch/tools/claude-hooks/cubitch-hook.sh", "async": true, "timeout": 5 }] }],
     "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "$HOME/Cubitch/tools/claude-hooks/cubitch-hook.sh", "async": true, "timeout": 5 }] }],
+    "PermissionDenied": [{ "hooks": [{ "type": "command", "command": "$HOME/Cubitch/tools/claude-hooks/cubitch-hook.sh", "async": true, "timeout": 5 }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "$HOME/Cubitch/tools/claude-hooks/cubitch-hook.sh", "async": true, "timeout": 5 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "$HOME/Cubitch/tools/claude-hooks/cubitch-hook.sh", "async": true, "timeout": 5 }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "$HOME/Cubitch/tools/claude-hooks/cubitch-hook.sh", "async": true, "timeout": 5 }] }],

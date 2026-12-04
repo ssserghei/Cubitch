@@ -18,7 +18,7 @@ import sys
 import time
 
 EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
-          "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd"]
+          "PermissionRequest", "PermissionDenied", "Notification", "Stop", "StopFailure", "SessionEnd"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
