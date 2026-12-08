@@ -34,6 +34,10 @@ static KLink::LineReader dopIn;
 
 static String wifiSsid, wifiPass, token;
 static uint8_t volume = 60, brightness = 80;
+// Battery saver (on by default, web page): charging stops at SAVER_HIGH % and starts again at SAVER_RESUME %;
+// on battery the cat switches itself off at SAVER_LOW %.
+static bool saver = true, chargeHeld = false;
+static constexpr int SAVER_HIGH = 80, SAVER_RESUME = 75, SAVER_LOW = 10;
 static bool webStarted = false;
 static bool otaAllowed = false;
 
@@ -64,6 +68,7 @@ static void loadSettings() {
   }
   volume = prefs.getUChar("vol", 60);
   brightness = prefs.getUChar("bright", 80);
+  saver = prefs.getBool("saver", true);
   claude.ignore = prefs.getString("ignore", "");
   claude.alias = prefs.getString("alias", "");
 }
@@ -166,7 +171,7 @@ static String statusJson() {
   uint32_t now = millis();
   String o = "{\"device\":\"koteach\",\"ip\":\"" + WiFi.localIP().toString() + "\",\"ssid\":\"" + esc(wifiSsid.c_str()) + "\",\"rssi\":" +
              WiFi.RSSI() + ",\"token\":\"" + token + "\",\"brightness\":" + brightness + ",\"volume\":" + volume + ",\"sound\":" +
-             (sound.codecFound() ? "true" : "false") + ",\"battery\":{\"soc\":" + power.state().soc + ",\"mv\":" + power.state().mv +
+             (sound.codecFound() ? "true" : "false") + ",\"battery\":{\"saver\":" + (saver ? "true" : "false") + ",\"held\":" + (chargeHeld ? "true" : "false") + ",\"soc\":" + power.state().soc + ",\"mv\":" + power.state().mv +
              ",\"ma\":" + power.state().ma + ",\"charge\":" + (int)power.state().charge + ",\"usb\":" + (power.state().input ? "true" : "false") +
              "},\"claude\":{\"events\":" + claude.events + ",\"sessions\":[";
   bool first = true;
@@ -187,6 +192,7 @@ static void startWeb() {
   web.on("/", HTTP_GET, [] { web.send_P(200, "text/html; charset=utf-8", PAGE_HTML); });
   web.on("/api/set", [] {  // ?bright=0..100 &vol=0..100
     if (web.hasArg("bright")) setBrightness(web.arg("bright").toInt());
+    if (web.hasArg("saver")) setSaver(web.arg("saver").toInt() != 0);
     if (web.hasArg("vol")) changeVolume(constrain(web.arg("vol").toInt(), 0, 100) - volume);
     web.send(200, "application/json", "{\"ok\":true}");
   });
@@ -387,6 +393,26 @@ static void pollBattery() {
   if (millis() - last < 5000) return;
   last = millis();
   if (power.poll()) sendBattery();
+  const Power::State &p = power.state();
+  if (!p.charger) return;
+  bool hold = chargeHeld;
+  if (!saver || p.soc < 0) hold = false;  // no gauge: no saver, charge as usual
+  else if (p.soc >= SAVER_HIGH) hold = true;
+  else if (p.soc <= SAVER_RESUME) hold = false;
+  if (hold != chargeHeld) Serial.printf("battery saver: charging %s at %d%%\r\n", hold ? "paused" : "on", p.soc);
+  chargeHeld = hold;
+  power.setCharging(!hold);  // every 5 s, so a charger that reset itself is put right again
+  static uint32_t lastLow = 0;
+  if (saver && p.soc >= 0 && p.soc <= SAVER_LOW && !p.input && (!lastLow || millis() - lastLow > 60000)) {
+    lastLow = millis() | 1;
+    Serial.printf("battery saver: %d%%, switching off\r\n", p.soc);
+    switchOff();
+  }
+}
+static void setSaver(bool on) {
+  saver = on;
+  prefs.putBool("saver", on);
+  Serial.printf("battery saver %s\r\n", on ? "on (charge to 80 %, off at 10 %)" : "off");
 }
 static void pollLed() {
   uint32_t now = millis();

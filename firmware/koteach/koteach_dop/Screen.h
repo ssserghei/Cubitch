@@ -54,7 +54,7 @@ class Screen {
     if (!first && soc >= 0 && charging() != was) {
       char b[8];
       snprintf(b, sizeof b, "%d%%", soc);
-      notice(charging() ? "CHARGING" : batCharge == 3 ? "CHARGED" : "ON BATTERY", b, charging() ? CYAN : batCharge == 3 ? GREEN : batColor(), soc);
+      notice(charging() ? "CHARGING" : batCharge == 3 ? "CHARGED" : batUsb ? "ON USB" : "ON BATTERY", b, charging() ? CYAN : batCharge == 3 ? GREEN : batColor(), soc);
     }
   }
   // While charging the cells fill up again and again; call every loop pass.

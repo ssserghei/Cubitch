@@ -26,7 +26,9 @@ button.red{background:#5a1f1f}pre{background:#0b0b0b;padding:10px;border-radius:
 <div class=row><label>Громкость</label><input id=vol type=range min=0 max=100 step=5><span class=val id=volV></span></div>
 </div>
 <div class=card><h2>Батарея</h2><div class=bat><div class=cell id=cell><div class=fill id=fill></div></div><span id=soc>—</span><span id=chg class=muted></span></div>
-<div class=muted id=batx style="margin-top:6px"></div></div>
+<div class=muted id=batx style="margin-top:6px"></div>
+<label class=row style="cursor:pointer"><input type=checkbox id=saver onchange="fetch('/api/set?saver='+(this.checked?1:0),{method:'POST'}).then(refresh)">
+<span>Бережный режим: заряд до 80 %, выключение при 10 %</span></label></div>
 <div class=card><h2>Сессии Claude Code</h2><div id=sessions class=muted>—</div>
 <button onclick="fetch('/api/clear',{method:'POST'}).then(refresh)">сбросить все</button></div>
 <div class=card><h2>Проверка</h2>
@@ -48,13 +50,13 @@ async function refresh(){
   try{
     const d=await (await fetch('/api/status')).json();
     for(const k of ['bright','vol']){const v=k=='vol'?d.volume:d.brightness;if(!typing[k])$(k).value=v;$(k+'V').textContent=$(k).value+'%'}
-    const b=d.battery;
+    const b=d.battery;$('saver').checked=b.saver;
     if(b.soc<0){$('soc').textContent='нет данных';$('fill').style.width='0'}
     else{
       const chg=b.charge==1||b.charge==2,col=chg?'#5fe7f8':b.charge==3||b.usb?'#3c3':b.soc<=15?'#f33':b.soc<=30?'#fd0':'#eee';
       $('fill').style.width=b.soc+'%';$('fill').style.background=col;$('cell').style.borderColor=col;
       $('soc').textContent=(chg?'⚡ ':'')+b.soc+'%';$('chg').textContent=chargeName[b.charge]+(b.usb&&!chg&&b.charge!=3?', USB':'');
-      $('batx').textContent=(b.mv/1000).toFixed(2)+' В, '+b.ma+' мА';
+      $('batx').textContent=(b.mv/1000).toFixed(2)+' В, '+b.ma+' мА'+(b.held?' · зарядка остановлена на 80 %':'');
     }
     const ss=d.claude.sessions;
     $('sessions').innerHTML=ss.length?ss.map(s=>`<div class=s><span class=dot style="background:${colors[s.state]}"></span><div class=grow><div><b>${esc(s.project)}</b> · ${s.state}</div><div class=muted>${esc(s.state=='working'?s.tool:s.note)}</div></div><span class=muted>${age(s.secs)}</span></div>`).join(''):'нет активных сессий';

@@ -6,6 +6,9 @@
 //   off     : "ship mode" - REG05[5:4] = 0 (I2C watchdog off, so the bit is not reset), then REG07[5] BATFET_DISABLE = 1.
 //             The battery is cut off about 60 us later. The ON button (QON) turns it back on. With USB connected
 //             the board stays powered (the adapter keeps VSYS up), so the caller is told to unplug it first.
+//   charge  : REG01[4] CHG_CONFIG = 1 charge enabled (battery saver turns it off at 80 %). The I2C watchdog is
+//             switched off in begin() (REG05[5:4] = 0): when it runs out the charger goes back to its defaults and
+//             would start charging again on its own.
 // Sequence as in the bench sketch ESP32-S3R8/11_CHG_QON_BQ24296M_Testing, which was tested on this board.
 #pragma once
 #include <Wire.h>
@@ -25,7 +28,21 @@ class Power {
     uint8_t fault = 0;
   };
 
-  void begin(TwoWire &wire) { w = &wire; poll(); }
+  void begin(TwoWire &wire) {
+    w = &wire;
+    uint8_t r05;
+    if (reg(0x05, r05) && (r05 & 0x30)) write(0x05, r05 & ~0x30);
+    poll();
+  }
+  // Charging on or off (REG01[4]); written only when it differs. Returns false when the charger does not answer.
+  bool setCharging(bool on) {
+    uint8_t r01;
+    if (!reg(0x01, r01)) return false;
+    uint8_t want = on ? (r01 | 0x10) : (r01 & ~0x10);
+    want &= ~0x40;  // the watchdog reset bit
+    if (want == (r01 & ~0x40)) return true;
+    return write(0x01, want);
+  }
 
   // Reads everything; call every few seconds. Returns true when something the display shows has changed.
   bool poll() {
