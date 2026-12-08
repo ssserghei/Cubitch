@@ -152,6 +152,61 @@ class Screen {
     flush();
   }
 
+  // Device status (short press on ON), taken from the cube's Ui::showDevice: the address, three gauges on the
+  // ring (Wi-Fi cyan, RAM green, battery orange) that fill up, and six facts printed one after another.
+  struct DeviceInfo {
+    char title[24], ip[20], lines[6][40];
+    uint8_t wifiPct, ramPct, batPct;  // 0..100
+  };
+  void openDevice(const DeviceInfo &di) { dev = di; devStart = millis() | 1; invalidate(); }
+  void closeDevice() { devStart = 0; invalidate(); }
+  bool deviceShown(uint32_t now) {
+    if (devStart && now - devStart > 15000) closeDevice();
+    return devStart != 0;
+  }
+  void drawDevice(uint32_t now) {
+    const int SEGS = 60;
+    uint32_t t = now - devStart;
+    if (screen != DEVICE) {
+      screen = DEVICE;
+      dPos = -1;
+      dSegs = -1;
+      g()->fillScreen(BLACK);
+      for (int i = 0; i < SEGS; i++) ringSeg(i, SEGS, DARK);
+      text(dev.title, 24, 1, GREY);
+      int len = fitU(FONT_BIG, dev.ip, 190);
+      drawU(FONT_BIG, 120 - widthU(FONT_BIG, dev.ip, len) / 2, 40, dev.ip, len, CYAN);
+    }
+    // gauges: three arcs of 16 segments each, with gaps; they fill up during the first second
+    int grow = t / 10;
+    if (grow > 100) grow = 100;
+    if (grow != dPos) {
+      dPos = grow;
+      struct { int from; uint8_t pct; uint16_t color; } arcs[3] = {{42, dev.wifiPct, CYAN}, {2, dev.ramPct, GREEN}, {22, dev.batPct, ORANGE}};
+      for (auto &a : arcs) {
+        int lit = 16 * (a.pct < grow ? a.pct : grow) / 100;
+        for (int i = 0; i < 16; i++) ringSeg((a.from + i) % SEGS, SEGS, i < lit ? a.color : rgb(60, 60, 60));
+      }
+    }
+    // facts, one every 140 ms
+    int shown = t / 140;
+    if (shown > 6) shown = 6;
+    if (shown != dSegs) {
+      for (int i = dSegs < 0 ? 0 : dSegs; i < shown; i++) {
+        const char *s = dev.lines[i];
+        g()->fillRect(116, 72 + i * 19 + 4, 8, 10, BLACK);  // the cursor stood here
+        int len = fitU(FONT_SMALL, s, i < 4 ? 196 : 160);
+        // a line that describes a gauge has the gauge's colour: Wi-Fi cyan, RAM green, battery orange
+        uint16_t color = i == 0 ? CYAN : i == 2 ? GREEN : i == 3 ? ORANGE : i % 2 ? GREY : WHITE;
+        drawU(FONT_SMALL, 120 - widthU(FONT_SMALL, s, len) / 2, 72 + i * 19, s, len, color);
+      }
+      dSegs = shown;
+    }
+    // a blinking cursor while the list is still printing
+    if (shown < 6) g()->fillRect(116, 72 + shown * 19 + 4, 8, 10, (t / 70) % 2 ? GREEN : BLACK);
+    flush();
+  }
+
   static uint16_t claudeColor(ClaudeLink::State s) {
     return s == ClaudeLink::WAITING ? ORANGE : s == ClaudeLink::ERROR ? RED : s == ClaudeLink::DONE ? GREEN : s == ClaudeLink::WORKING ? CYAN : GREY;
   }
@@ -255,7 +310,10 @@ class Screen {
   }
 
  private:
-  enum Kind : uint8_t { NONE, MESSAGE, IDLE, CLAUDE, NOTICE, CELEBRATE };
+  enum Kind : uint8_t { NONE, MESSAGE, IDLE, CLAUDE, NOTICE, CELEBRATE, DEVICE };
+  DeviceInfo dev = {};
+  uint32_t devStart = 0;
+  int dPos = -1, dSegs = -1;
   struct Part { float vx, vy; uint16_t c; };
   static constexpr int NP = 90;
   Part parts[NP];

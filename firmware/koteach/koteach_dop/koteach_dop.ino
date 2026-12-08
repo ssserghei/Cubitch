@@ -30,8 +30,8 @@ static uint32_t fnv(const String &s, uint32_t h) {
 
 static void onLine(const String &line) {
   static uint32_t hash = 2166136261u;
-  String f[6];
-  int n = KLink::split(line, f, 6);
+  String f[12];
+  int n = KLink::split(line, f, 12);
   if (!n || f[0].length() != 1) return;
   uint32_t now = millis();
   switch (f[0][0]) {
@@ -90,6 +90,17 @@ static void onLine(const String &line) {
     case 'V':
       screen.showVolume(f[1].toInt());
       break;
+    case 'D':
+      if (n < 12) screen.closeDevice();
+      else {
+        Screen::DeviceInfo di;
+        strlcpy(di.title, f[1].c_str(), sizeof di.title);
+        strlcpy(di.ip, f[2].c_str(), sizeof di.ip);
+        di.wifiPct = f[3].toInt(); di.ramPct = f[4].toInt(); di.batPct = f[5].toInt();
+        for (int i = 0; i < 6; i++) strlcpy(di.lines[i], f[6 + i].c_str(), sizeof di.lines[i]);
+        screen.openDevice(di);
+      }
+      break;
     case 'P':
       if (n >= 4) screen.setBattery(f[1].toInt(), f[2].toInt(), f[3].toInt() != 0);
       break;
@@ -118,6 +129,7 @@ void loop() {
   screen.tick(now);
   if (screen.celebrating(now)) screen.drawCelebration(now);
   else if (screen.noticeShown(now)) screen.drawNotice();
+  else if (screen.deviceShown(now)) screen.drawDevice(now);
   else if (const ClaudeLink::Session *top = table.top(now)) screen.showClaude(table, *top, now);
   else if (msgTitle.length()) screen.showMessage(msgTitle, msgLine, info);
   else screen.showIdle(table, info, now);

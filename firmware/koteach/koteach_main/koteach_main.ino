@@ -311,8 +311,50 @@ static void switchOff() {
   sendMessage("", "");
 }
 
+// ---------- device status screen (as on the cube) ----------
+static const char *resetReasonText() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software restart";
+    case ESP_RST_PANIC: return "CRASH (panic)";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_USB: return "USB";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    default: return "other";
+  }
+}
+static uint32_t statsShown = 0;  // millis() when the status screen was opened, 0 = closed
+static void toggleDeviceStatus() {
+  uint32_t now = millis();
+  if (statsShown && now - statsShown < 15000) { statsShown = 0; dop.print("D\n"); sound.click(); return; }
+  bool online = WiFi.isConnected();
+  int rssi = online ? WiFi.RSSI() : -100;
+  uint32_t ram = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ramTotal = heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+  const Power::State &p = power.state();
+  uint32_t up = now / 1000;
+  char l[6][40];
+  if (online) snprintf(l[0], 40, "%.17s %d dBm", wifiSsid.c_str(), rssi);
+  else snprintf(l[0], 40, "Wi-Fi: not connected");
+  if (up < 3600) snprintf(l[1], 40, "up %lum %02lus, %s", (unsigned long)(up / 60), (unsigned long)(up % 60), resetReasonText());
+  else if (up < 86400) snprintf(l[1], 40, "up %luh %02lum, %s", (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), resetReasonText());
+  else snprintf(l[1], 40, "up %lud %luh, %s", (unsigned long)(up / 86400), (unsigned long)(up / 3600 % 24), resetReasonText());
+  snprintf(l[2], 40, "RAM %luK  PSRAM %.1fM free", (unsigned long)(ram / 1024), ESP.getFreePsram() / 1048576.0);
+  static const char *chg[] = {"", ", pre-charge", ", charging", ", full"};
+  if (p.soc >= 0) snprintf(l[3], 40, "bat %d%% %.2fV %+dmA%s", p.soc, p.mv / 1000.0, p.ma, chg[(int)p.charge & 3]);
+  else snprintf(l[3], 40, "battery: no gauge%s", p.input ? ", USB" : "");
+  snprintf(l[4], 40, "chip %.0f C, sound %s", temperatureRead(), sound.codecFound() ? "ok" : "no codec");
+  snprintf(l[5], 40, "vol %u%% light %u%% ev %lu", (unsigned)volume, (unsigned)brightness, (unsigned long)claude.events);
+  String o = "D\tKOTEACH " __DATE__ "\t" + String(online ? WiFi.localIP().toString() : "no network") + "\t" +
+             constrain((rssi + 90) * 2, 0, 100) + "\t" + (ramTotal ? ram * 100 / ramTotal : 0) + "\t" + (p.soc < 0 ? 0 : p.soc);
+  for (auto &s : l) o += "\t" + KLink::clean(s);
+  dop.print(o + "\n");
+  statsShown = now | 1;
+  sound.click();
+}
+
 // ON: released at boot first (the press that switched the cat on must not switch it off), then a short press
-// acknowledges, a 2 s hold switches off.
+// acknowledges a waiting session or opens / closes the status screen, a 2 s hold switches off.
 static bool onArmed = false, onDown = false;
 static uint32_t onSince = 0;
 static bool pollOnButton(uint32_t now) {  // true on a short press
@@ -338,7 +380,7 @@ static void pollButtons() {
   }
   if (up) changeVolume(+10);
   if (dn) changeVolume(-10);
-  if (on) sound.click();
+  if (on) toggleDeviceStatus();
 }
 static void pollBattery() {
   static uint32_t last = 0;

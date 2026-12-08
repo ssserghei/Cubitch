@@ -16,6 +16,9 @@
 //   V <percent>                                     volume changed (shown for a moment)
 //   P <soc %> <charge> <usb> <mV>                   battery: soc -1 = no gauge; charge 0 not charging,
 //                                                   1 pre-charge, 2 charging, 3 full; usb 1 = USB power in
+//   D <title> <ip> <wifi%> <ram%> <bat%> <line1>..<line6>
+//                                                   device status screen (uptime and the rest), as on the cube;
+//                                                   'D' alone closes it. DOP closes it itself after 15 s
 // DOP -> MAIN
 //   R                                               DOP has (re)started: send everything again
 //
