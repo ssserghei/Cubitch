@@ -226,7 +226,7 @@ static void motion(Adafruit_GFX &g, uint32_t t, float fps) {
 
 static void brightness(Adafruit_GFX &g, int pct) {
   g.fillScreen(WHITE);
-  centered(g, FONT_BIG, 70, "ПОДСВЕТКА", BLACK);
+  centered(g, FONT_BIG, 70, "BRIGHTNESS", BLACK);
   g.fillRect(40, 112, 160, 22, BLACK);
   g.fillRect(43, 115, 154, 16, WHITE);
   g.fillRect(43, 115, 154 * pct / 100, 16, rgb(255, 150, 0));
