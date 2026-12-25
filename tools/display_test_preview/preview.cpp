@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
     else if (s == "fine") Screens::fine(g);
     else if (s == "motion") Screens::motion(g, t, 38);
     else if (s == "light") Screens::brightness(g, 60);
-    else Screens::holiday(g, t, true);
+    else Screens::holiday(g, t, true, true);
     fwrite(g.buf, 2, 240 * 240, stdout);
   }
 }

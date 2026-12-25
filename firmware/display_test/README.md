@@ -24,7 +24,8 @@ blinks fast, the console says which). With D/C on GND the board may not start at
 
 ## Pictures
 
-They run in a loop. Button (IO38): short press = next, long press = straight to the holidays.
+By default a loop of about 10 seconds: youtone (0), the greeting (9), the backlight sweep (8). `full 1` on the
+console runs all of them, `show N` opens one. Button (IO38): short press = next, long press = straight to the holidays.
 
 | # | Picture | What to look at |
 |---|---|---|

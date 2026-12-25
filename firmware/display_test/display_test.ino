@@ -4,7 +4,8 @@
 // Panels: ER-TFT1.54-1 (square, ST7789) and ER-TFT1.28-3 (round, GC9A01A), both 240x240 on the same GPIOs.
 // The controller is detected by its ID over the SDA line; "panel st7789|gc9a01" sets it by hand.
 //
-// Loop: youtone "play with music" -> its recorder screen (live) -> its photo -> geometry -> colours -> bars -> fine lines -> motion -> backlight -> holidays.
+// Loop, about 10 s: youtone "play with music" -> Christmas greeting -> backlight.
+// "full 1" switches to the long loop: youtone -> its recorder screen (live) -> its photo -> geometry -> colours -> bars -> fine lines -> motion -> backlight -> holidays.
 // Button (IO38): short press = next picture, long press = straight to the Christmas tree.
 //
 // Wiring, square ER-TFT1.54-1 (its FPC pinout differs from the round one, do NOT plug it into the round socket):
@@ -28,6 +29,7 @@ constexpr int BUTTON = 38, LED_B = 3;
 }  // namespace Pin
 
 enum Panel : uint8_t { AUTO, ST7789, GC9A01 };
+struct Short { uint8_t item; uint32_t from, ms; };  // a picture of the short loop
 static const char *const PANEL_NAME[] = {"auto", "ST7789", "GC9A01A"};
 
 SPIClass spi(FSPI);
@@ -141,8 +143,19 @@ static void displayBegin(bool force = false) {
 enum Item : uint8_t { YOUTONE, RECORDER, PHOTOGRAPH, GEOMETRY, SOLID, BARS, FINE, MOTION, LIGHT, HOLIDAY, ITEMS };
 static const char *const ITEM_NAME[ITEMS] = {"youtone", "recorder", "photo", "geometry", "colours", "bars", "fine lines", "motion", "backlight", "holidays"};
 static const uint32_t ITEM_MS[ITEMS] = {Screens::YT_MS, Screens::YT_MS, 5000, 7000, Screens::SOLID_MS * Screens::SOLIDS, 6000, 6000, 8000, 8000, Xmas::TOTAL_MS};
+// The short loop: pictures join mid-scene, 'from' is where. The greeting starts with everything on screen, on a
+// beat, and lasts four bars: "jingle bells, jingle bells, jingle all the way".
+static const Short SHORT[] = {{YOUTONE, Screens::YT_STILL_MS - 300, 300 + 12 * Screens::YT_STEP_MS},
+                              {HOLIDAY, Xmas::MUSIC_AT + 29 * 2 * Xmas::EIGHTH_MS, 4 * Xmas::BAR_MS},
+                              {LIGHT, 0, 2400}};
+constexpr int SHORTS = sizeof SHORT / sizeof SHORT[0];
+static bool full = false;  // the long loop with every picture
+static const Short *shortOf(int i) {
+  if (!full) for (auto &s : SHORT) if (s.item == i) return &s;
+  return nullptr;
+}
 static int item = YOUTONE;
-static uint32_t itemAt = 0;
+static uint32_t itemAt = 0, itemFrom = 0, itemMs = 0;
 static bool hold = false;  // stay on one picture
 static float fps = 0;
 static int ytStep = 0;
@@ -155,8 +168,17 @@ static void show(int i) {
   backlight(cfg.light);
   ytStep = 0;
   song.reset();
+  const Short *s = shortOf(item);
+  itemFrom = s ? s->from : 0;
+  itemMs = s ? s->ms : ITEM_MS[item];
   itemAt = millis();
   Serial.printf("> %d %s\r\n", item, ITEM_NAME[item]);
+}
+
+static void showNext() {
+  if (full) { show(item + 1); return; }
+  const Short *s = shortOf(item);
+  show(SHORT[s ? (s - SHORT + 1) % SHORTS : 0].item);
 }
 
 // Notes are queued a little ahead (at most two), so the picture and the sound stay together.
@@ -186,12 +208,12 @@ static void paint(uint32_t t) {
     case FINE: Screens::fine(canvas); break;
     case MOTION: Screens::motion(canvas, t, fps); break;
     case LIGHT: {
-      int phase = t / 40 % 200, pct = phase < 100 ? 100 - phase : phase - 100;  // 100 -> 0 -> 100 %
+      int phase = t * 200 / itemMs % 200, pct = phase < 100 ? 100 - phase : phase - 100;  // 100 -> 0 -> 100 %
       backlight(pct);
       Screens::brightness(canvas, pct);
       break;
     }
-    default: Screens::holiday(canvas, t, panel == ST7789);
+    default: Screens::holiday(canvas, t, panel == ST7789, !full || t >= Xmas::FINALE_AT);
   }
   tft->drawRGBBitmap(0, 0, canvas.getBuffer(), 240, 240);
 }
@@ -204,7 +226,7 @@ static void button() {
   uint32_t now = millis();
   if (down && !was) { since = now; longDone = false; }
   if (down && !longDone && now - since > 800) { longDone = true; show(HOLIDAY); }
-  if (!down && was && !longDone && now - since > 30) show(item + 1);
+  if (!down && was && !longDone && now - since > 30) showNext();
   was = down;
 }
 
@@ -217,6 +239,7 @@ static void status() {
 static void help() {
   Serial.print("Commands:\r\n"
                "  next | show 0..9            0 youtone 1 recorder 2 photo 3 geometry 4 colours 5 bars 6 fine 7 motion 8 backlight 9 holidays\r\n"
+               "  full 0|1                    0 = short loop (youtone, greeting, backlight), 1 = all pictures\r\n"
                "  hold 0|1                    stay on one picture\r\n"
                "  panel auto|st7789|gc9a01    display type\r\n"
                "  rot 0..3 | inv 0|1          rotation, colour inversion\r\n"
@@ -237,7 +260,8 @@ static void command(String s) {
   const bool num = arg.length() && isDigit(arg[0]);
   if (cmd == "help") help();
   else if (cmd == "status") status();
-  else if (cmd == "next") show(item + 1);
+  else if (cmd == "next") showNext();
+  else if (cmd == "full" && num) { full = v; show(YOUTONE); }
   else if (cmd == "show" && num) show(constrain(v, 0, ITEMS - 1));
   else if (cmd == "hold" && num) hold = v;
   else if (cmd == "init") { displayBegin(); show(item); }
@@ -326,11 +350,11 @@ void loop() {
   }
   digitalWrite(Pin::LED_B, millis() % 1000 < 40);
 
-  uint32_t t = millis() - itemAt;
-  if (t >= ITEM_MS[item]) {
-    show(hold ? item : item + 1);
-    t = 0;
+  if (millis() - itemAt >= itemMs) {
+    if (hold) show(item);
+    else showNext();
   }
+  uint32_t t = itemFrom + millis() - itemAt;
   music(t);
   uint32_t t0 = micros();
   paint(t);

@@ -237,11 +237,8 @@ static void brightness(Adafruit_GFX &g, int pct) {
 
 // ---------------------------------------------------------------- holidays
 // The scene of Festive.h, plus a light garland along the top edge that fills the corners of the square panel.
-static void holiday(Adafruit_GFX &g, uint32_t t, bool square) {
-  constexpr uint32_t SWAP_MS = 8000;  // the two greetings take turns
-  uint32_t n = t < 8600 ? 0 : (t - 8600) / SWAP_MS;
-  if (n & 1) Xmas::draw(g, t, "С Новым годом!", "2027", t >= Xmas::FINALE_AT);
-  else Xmas::draw(g, t, "С Рождеством!", "Мира и добра!", t >= Xmas::FINALE_AT);
+static void holiday(Adafruit_GFX &g, uint32_t t, bool square, bool fireworks) {
+  Xmas::draw(g, t, "Merry Christmas!", "Happy New Year!", fireworks);
   if (!square) return;
   static const uint16_t BULB[] = {rgb(255, 60, 60), rgb(255, 214, 40), rgb(70, 170, 255), rgb(255, 90, 220), rgb(90, 255, 190)};
   uint32_t beat = t / (2 * Xmas::EIGHTH_MS);
