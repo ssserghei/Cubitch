@@ -50,6 +50,8 @@ Libraries: Adafruit GC9A01A, Adafruit ST7735 and ST7789, Adafruit GFX, Adafruit 
 arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PSRAM=opi,FlashMode=qio firmware/display_test
 ```
 
+A ready build is in `prebuilt/display_test.bin`.
+
 On a cube that already runs Cubitch flash only the application. The partition table is the same, so settings, voice
 models and the eMMC stay as they are:
 
