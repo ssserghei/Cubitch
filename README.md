@@ -228,6 +228,7 @@ intro. Previews: `tools/xmas_preview`.
 | `ARCHITECTURE.md` | Firmware design: modules, tasks, meme engine and file format, roadmap |
 | `docs/HARDWARE.md` | Board, pin map, connectors, module and display wiring, known problems, bring-up results |
 | `docs/UI_MAP.md` | What each action (button, flips, shake, Claude hooks, timers) shows on the screen and where to change it (in Russian) |
+| [`firmware/display_test/`](firmware/display_test/README.md) | Display test for the square ST7789 and the round GC9A01A panel, with youtone and holiday scenes |
 | `firmware/hello_s3/`, `flashtest/`, `emmc_test/`, `emmc_stress/`, `kvadrat_display/` | Bring-up and test sketches |
 | `media_src/` | Source videos and GIFs for memes (gitignored) |
 | `voice_src/` | Source recordings for voice phrases (gitignored) |
