@@ -4,4 +4,5 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <cstdio>
 #define PROGMEM
