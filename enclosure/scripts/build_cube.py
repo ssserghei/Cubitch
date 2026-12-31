@@ -7,13 +7,13 @@ Coordinates: origin at the cube centre. +Z is the display face. The Kvadrat 2.0 
 parallel to the display face, close to the centre plane, components up (+Z). Its USB-C edge
 touches the -Y wall. Case X = KiCad x - 51.5; case Y = BoardEdgeY + (51 - KiCad y).
 
-Parts (all printed in PETG, 0.4 nozzle, 0.2 layers, as the XIAO/Wio cases):
+Parts (the halves are printed in soft eTPU, 0.4 nozzle, 0.2 layers; the ring in a rigid plastic):
 - CubeBack: back half, from the back face up to the board's top surface (SplitZ). Carries the
-  ledges the board rests on, the inner lap of the joint, two snap tongues on the USB side and
-  two screw posts on the +Y side (M3 screws enter from the back face).
+  ledges the board rests on, the inner lap of the joint and four posts for M3 screws that enter
+  from behind: two beyond the antenna edge, two in the gaps beside the board near the USB side.
 - CubeFront: front half with the display window. Tabs press the board onto the ledges, rails
-  hold the GY-521 parallel to the -X face, two screw bosses take the M3 screws.
-- DisplayRetainer: ring that holds the round display in its pocket, three M2 screws.
+  hold the GY-521 parallel to the -X face, four bosses carry M3 threaded inserts.
+- DisplayRetainer: ring that holds the round display in its pocket, four M2 screws into inserts.
 
 Creates enclosure/cad/cubitch_cube.FCStd on the first run. Later runs read the `Parameters`
 sheet in that document and rebuild every shape.
@@ -48,18 +48,19 @@ DEFAULTS = [
     ("DisplayWindow", 33.4), ("DisplaySkin", 1.2), ("DisplayTailWidth", 14.0), ("DisplayTailLength", 4.0),
     ("RetainerDiameter", 50.0), ("RetainerHole", 30.0), ("RetainerThickness", 3.6),
     ("RetainerPadRadius", 21.5), ("RetainerPadDiameter", 7.0), ("RetainerPadHeight", 2.0),
-    ("M2Pilot", 1.6), ("M2Clearance", 2.3),
+    ("M2InsertHole", 3.2), ("M2InsertDepth", 4.0), ("M2Clearance", 2.3),
     ("Joint", None),
     ("ScrewX", 20.0), ("ScrewY", 24.0), ("ScrewPostDiameter", 10.0), ("ScrewHeadHole", 6.2),
-    ("ScrewClearance", 3.4), ("ScrewPilot", 2.5), ("ScrewPostEngage", 5.0), ("ScrewBossDepth", 12.0),
-    ("TongueWidth", 8.0), ("TongueHeight", 8.0), ("TongueThickness", 1.1), ("TongueSlit", 0.6), ("BarbHeight", 0.5),
+    ("ScrewClearance", 3.4), ("ScrewPostEngage", 5.0), ("SideScrewX", 34.9), ("SideScrewY", -25.0),
+    ("SideBossWidth", 9.5), ("SideBossReach", 5.2), ("SideBossHeight", 9.0),
+    ("M3InsertHole", 4.0), ("M3InsertDepth", 8.0),
     ("FfcRecessWidth", 17.0), ("FfcRecessDepth", 1.0), ("FfcRecessHeight", 12.0),
     ("GY-521 (MPU6050) - measure yours", None),
     ("GyLength", 21.2), ("GyWidth", 16.4), ("GyThickness", 1.6), ("GyClearance", 0.3),
     ("GyCenterY", -9.0), ("GyBottomAboveBoard", 4.0), ("GyBackGap", 2.0),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
     ("BtnBoardLength", 30.0), ("BtnBoardWidth", 10.0), ("BtnBoardThickness", 1.6), ("BtnSpacing", 10.0),
-    ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 25.0), ("BtnStandoff", 5.0),
+    ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 25.0), ("BtnStandoff", 5.6),
     ("BtnCapDiameter", 7.0), ("BtnCapClearance", 0.25), ("BtnFlangeDiameter", 9.0), ("BtnFlangeThickness", 1.0),
     ("BtnFlangeGap", 0.3), ("BtnCapRecess", 0.0), ("BtnPinHole", 1.6),
 ]
@@ -111,6 +112,15 @@ def sheet_values(doc):
             sheet.set("B%d" % row, str(value))
             sheet.setAlias("B%d" % row, name)
             row += 1
+    doc.recompute()
+    # Rows of parameters that no longer exist would only mislead.
+    known = {name for name, _ in DEFAULTS}
+    for r in range(1, row):
+        if sheet.getContents("A%d" % r).lstrip("'") not in known:
+            sheet.setAlias("B%d" % r, "")
+            sheet.clear("A%d" % r)
+            sheet.clear("B%d" % r)
+            sheet.set("A%d" % r, "-")
     doc.recompute()
     values = {}
     for name, value in DEFAULTS:
@@ -170,6 +180,19 @@ class Geo:
         return face.extrude(axis * (s1 - s0))
 
 
+PAD_ANGLES = (45, 135, 225, 315)      # retainer screws, clear of the display tail
+
+
+def screw_xys(g):
+    """Axes of the four M3 screws that close the case."""
+    p = g.p
+    return [(sx * p["ScrewX"], p["ScrewY"]) for sx in (-1, 1)] + side_screw_xys(g)
+
+
+def side_screw_xys(g):
+    return [(sx * g.p["SideScrewX"], g.p["SideScrewY"]) for sx in (-1, 1)]
+
+
 def shells(g):
     p = g.p
     c, h = p["LapClearance"], p["LapHeight"]
@@ -186,7 +209,7 @@ def shells(g):
 
 
 def back_features(g, back):
-    """Ledges under the board, edge stops, snap tongues, screw posts."""
+    """Ledges under the board, edge stops, screw posts."""
     p = g.p
     zs, zb = g.zs, g.zb - 0.02
     gx, gy = g.gap_x, p["BoardUsbGap"]
@@ -211,41 +234,28 @@ def back_features(g, back):
     for x in (65.0, 22.0, 80.0):
         s = g.kx(x)
         adds.append(g.wall_prism("-Y", prof, s - 3.0, s + 3.0))
-    # Snap tongues on the USB wall, free between two slits cut into the inner lap.
-    c, h, b = p["LapClearance"], p["LapHeight"], p["BarbHeight"]
-    t_in = -g.t / 2.0 + c
-    t_out = t_in + p["TongueThickness"]
-    th = p["TongueHeight"]
-    zbarb = zs + th - 2.0
-    cuts = []
-    for xc in tongue_xs(g):
-        w = p["TongueWidth"] / 2.0
-        prof_t = [(t_in, zs), (t_out, zs), (t_out, zs + th), (t_in, zs + th)]
-        adds.append(g.wall_prism("-Y", prof_t, xc - w, xc + w))
-        barb = [(t_in + 0.01, zbarb - 1.5), (t_in - b, zbarb), (t_in + 0.01, zbarb + 1.5)]
-        adds.append(g.wall_prism("-Y", barb, xc - w + 0.5, xc + w - 0.5))
-        sl = p["TongueSlit"]
-        for s0 in (xc - w - sl, xc + w):
-            cuts.append(g.wall_prism("-Y", [(-g.t / 2.0 - 0.1, zs + 0.01), (0.5, zs + 0.01), (0.5, zs + h + 1),
-                                             (-g.t / 2.0 - 0.1, zs + h + 1)], s0, s0 + sl))
     # Screw posts from the back face; counterbore for the head from outside.
-    posts = []
     for sx in (-1, 1):
-        x, y = sx * p["ScrewX"], p["ScrewY"]
-        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, -g.q - 1.0, zs, x, y))
-        posts.append((x, y))
+        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, -g.q - 1.0, zs, sx * p["ScrewX"], p["ScrewY"]))
+    # Side posts: the screw passes the gap between the board edge and the wall. Under the board the
+    # post is full width and carries it; beside the board only the wall side of it remains.
+    cuts = []
+    # 0.5 mm further back than the lips, so the screw hole opens clearly towards the board edge.
+    half = p["BoardWidth"] / 2.0 + sc + 0.5
+    over = box(-half, half, -g.a, g.a, zb, g.a)
+    for x, y in side_screw_xys(g):
+        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, -g.a, zs, x, y).cut(over))
+        # The front boss takes the full wall here, so the inner lap is interrupted.
+        w = p["SideBossWidth"] / 2.0 + p["LapClearance"]
+        cuts.append(box(math.copysign(g.a, x), math.copysign(g.q - 1.0, x), y - w, y + w, zs, zs + p["LapHeight"] + 1))
     for f in adds:
         back = back.fuse(f.common(g.outer))
     for f in cuts:
         back = back.cut(f)
-    for x, y in posts:
+    for x, y in screw_xys(g):
         back = back.cut(cyl(p["ScrewHeadHole"] / 2.0, -g.a - 1, zs - p["ScrewPostEngage"], x, y))
         back = back.cut(cyl(p["ScrewClearance"] / 2.0, -g.a - 1, zs + 1, x, y))
     return back
-
-
-def tongue_xs(g):
-    return (26.0, -27.0)
 
 
 def front_features(g, front):
@@ -264,17 +274,6 @@ def front_features(g, front):
     tab("+X", g.ky(28.5), 8.0, gx + press)
     tab("+X", g.ky(5.0), 2.6, gx + press)
     tab("-Y", g.kx(65.0), 8.0, gy + press)
-    # Slots and barb pockets for the back half's snap tongues.
-    b = p["BarbHeight"]
-    th = p["TongueHeight"]
-    zbarb = zs + th - 2.0
-    t_in = -g.t / 2.0
-    for xc in tongue_xs(g):
-        w = p["TongueWidth"] / 2.0 + c
-        cuts.append(g.wall_prism("-Y", [(t_in, zs - 0.1), (1.0, zs - 0.1), (1.0, zs + th + c), (t_in, zs + th + c)],
-                                 xc - w, xc + w))
-        cuts.append(g.wall_prism("-Y", [(t_in + 0.01, zbarb - 1.5 - c), (t_in - b - c, zbarb),
-                                        (t_in + 0.01, zbarb + 1.5 + c)], xc - w, xc + w))
     # GY-521 rails on the -X wall: the module stands parallel to the -X face, slides in from the split.
     gl, gw, gt, gc = p["GyLength"], p["GyWidth"], p["GyThickness"], p["GyClearance"]
     yc = p["GyCenterY"]
@@ -294,7 +293,15 @@ def front_features(g, front):
     for sx in (-1, 1):
         x, y = sx * p["ScrewX"], p["ScrewY"]
         adds.append(cyl(p["ScrewPostDiameter"] / 2.0, zs, g.q + 1.0, x, y))
-        cuts.append(cyl(p["ScrewPilot"] / 2.0, zs - 1, zs + p["ScrewBossDepth"], x, y))
+    # Side bosses over the board edge: full wall thickness, 45 deg taper at the top end.
+    reach, hb = p["SideBossReach"], p["SideBossHeight"]
+    prof = [(-g.t, zs), (reach, zs), (reach, zs + hb), (-1.0, zs + hb + reach + 1.0), (-g.t, zs + hb + reach + 1.0)]
+    for x, y in side_screw_xys(g):
+        w = p["SideBossWidth"] / 2.0
+        adds.append(g.wall_prism("+X" if x > 0 else "-X", prof, y - w, y + w))
+    # Holes for M3 heat-set inserts, open at the split.
+    for x, y in screw_xys(g):
+        cuts.append(cyl(p["M3InsertHole"] / 2.0, zs - 1, zs + p["M3InsertDepth"], x, y))
     # Display: window with a 45 deg chamfer outside, pocket for the glass and its FPC tail.
     win = p["DisplayWindow"] / 2.0
     skin = p["DisplaySkin"]
@@ -306,11 +313,12 @@ def front_features(g, front):
     tw = p["DisplayTailWidth"] / 2.0
     cuts.append(box(-tw, tw, 0, -(rp + p["DisplayTailLength"]), g.q - 1.0, z_face))
     # Pads for the retainer screws.
-    for ang in (90, 210, 330):
+    for ang in PAD_ANGLES:
         x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
         y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
         adds.append(cyl(p["RetainerPadDiameter"] / 2.0, g.q - p["RetainerPadHeight"], g.q + 0.5, x, y))
-        cuts.append(cyl(p["M2Pilot"] / 2.0, g.q - p["RetainerPadHeight"] - 1, g.a - 0.8, x, y))
+        cuts.append(cyl(p["M2InsertHole"] / 2.0, g.q - p["RetainerPadHeight"] - 1,
+                        g.q - p["RetainerPadHeight"] + p["M2InsertDepth"], x, y))
     b_adds, b_cuts = button_features(g)
     adds += b_adds
     cuts += b_cuts
@@ -347,7 +355,7 @@ def retainer(g):
     ring = cyl(p["RetainerDiameter"] / 2.0, z0, z1).cut(cyl(p["RetainerHole"] / 2.0, z0 - 1, z1 + 1))
     tw = p["DisplayTailWidth"] / 2.0 + 0.5
     ring = ring.cut(box(-tw, tw, 0, -p["RetainerDiameter"], z0 - 1, z1 + 1))
-    for ang in (90, 210, 330):
+    for ang in PAD_ANGLES:
         x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
         y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
         ring = ring.cut(cyl(p["RetainerPadDiameter"] / 2.0 + 0.3, z1 - p["RetainerPadHeight"] - 0.2, z1 + 1, x, y))
@@ -437,7 +445,7 @@ def button_features(g):
     so_top = math.sqrt((g.rs - g.t) ** 2 - (hs + p["BtnStandoff"] / 2.0) ** 2) + 0.8
     for sx in (-1, 1):
         adds.append(placed(cyl(p["BtnStandoff"] / 2.0, board_top, so_top, sx * hs, 0)))
-        cuts.append(placed(cyl(p["M2Pilot"] / 2.0, board_top - 1, board_top + 5.0, sx * hs, 0)))
+        cuts.append(placed(cyl(p["M2InsertHole"] / 2.0, board_top - 1, board_top + p["M2InsertDepth"], sx * hs, 0)))
     cuts.append(placed(cyl(p["BtnCapDiameter"] / 2.0 + p["BtnCapClearance"], board_top + 2, g.rs + 2, x_cap, 0)))
     cuts.append(placed(cyl(p["BtnPinHole"] / 2.0, board_top + 2, g.rs + 2, -x_cap, 0)))
     return adds, cuts

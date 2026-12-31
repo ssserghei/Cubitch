@@ -113,7 +113,7 @@ with open(LOG, "w", encoding="utf-8") as log:
 
         # Sections through the USB-C (X = UsbX) and through the screw (X = ScrewX).
         temps = []
-        for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecButton", -5.3)):
+        for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecSidescrew", 34.9), ("SecButton", -5.3)):
             half = Part.makeBox(200, 200, 200, V(x, -100, -100))
             for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "GY521",
                       "BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve", "ButtonCap", "ButtonBoard"):

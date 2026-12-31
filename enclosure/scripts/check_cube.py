@@ -6,6 +6,7 @@ import json
 import os
 
 import FreeCAD as App
+import Part
 
 try:
     HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,6 +19,10 @@ TOL = 1e-3
 
 doc = App.openDocument(TARGET)
 S = {o.Label: o.Shape for o in doc.Objects if hasattr(o, "Shape") and o.TypeId != "Spreadsheet::Sheet"}
+sheet = doc.getObjectsByLabel("Parameters")[0]
+P = {n: float(getattr(sheet.get(n), "Value", sheet.get(n))) for n in (
+    "BoardTopZ", "ScrewPostEngage", "ScrewX", "ScrewY", "SideScrewX", "SideScrewY", "M3InsertHole")}
+SCREWS = [(s * P["ScrewX"], P["ScrewY"]) for s in (-1, 1)] + [(s * P["SideScrewX"], P["SideScrewY"]) for s in (-1, 1)]
 App.closeDocument(doc.Name)
 
 printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap"]
@@ -28,7 +33,6 @@ for name in printed:
     s = S[name]
     assert s.isValid() and len(s.Solids) == 1, name
 
-# The back half's snap barbs sit in pockets of the front half: they must not overlap either.
 pairs = [(a, b) for i, a in enumerate(printed) for b in printed[i + 1:]] + [(a, b) for a in printed for b in dummy]
 for a, b in pairs:
     v = S[a].common(S[b]).Volume
@@ -46,7 +50,7 @@ report["gy_to_front"] = gap("GY521", "CubeFront")
 for r in ("BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve"):
     report[r] = min(gap(r, "CubeBack"), gap(r, "CubeFront"))
 
-# Sweeps: the front half lifts off (+Z) except where the snap barbs catch; the GY-521 slides out
+# Sweeps: the front half lifts off (+Z); the GY-521 slides out
 # towards the split; the board lifts out of the back half once the front is off.
 def sweep_free(moving, fixed, step, n, ignore=0.0):
     m = S[moving].copy()
@@ -64,8 +68,22 @@ report["gy_slide_overlap"] = round(sweep_free("GY521", ["CubeFront"], V(0, 0, -1
 report["front_lift_overlap"] = round(sweep_free("CubeFront", ["CubeBack"], V(0, 0, 0.5), 20), 3)
 assert report["board_lift_overlap"] < TOL
 assert report["gy_slide_overlap"] < TOL
-# Only the two barbs (about 0.5 mm deep) may interfere while the front lifts.
-assert report["front_lift_overlap"] < 15.0, report["front_lift_overlap"]
+assert report["front_lift_overlap"] < TOL, report["front_lift_overlap"]
+# Screws: M3 x 12 and its head must not touch the board, and every insert needs plastic around it.
+def cyl(d, z0, z1, x, y):
+    return Part.makeCylinder(d / 2.0, z1 - z0, V(x, y, z0))
+for x, y in SCREWS:
+    shank = cyl(3.0, P["BoardTopZ"] - P["ScrewPostEngage"], P["BoardTopZ"] - P["ScrewPostEngage"] + 12.0, x, y)
+    head = cyl(5.5, -39.0, P["BoardTopZ"] - P["ScrewPostEngage"] - 0.01, x, y)
+    for f in ("Board", "BoardParts", "GY521", "BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve"):
+        assert min(shank.distToShape(S[f])[0], head.distToShape(S[f])[0]) > 0.3, ("screw", x, y, f)
+    for part, tool in (("CubeBack", shank), ("CubeBack", head)):
+        assert tool.common(S[part]).Volume < TOL, ("screw hole", x, y, part)
+    # A sleeve 1.2 mm thick around the insert hole is solid plastic over the insert length.
+    z0 = P["BoardTopZ"]
+    ring = cyl(P["M3InsertHole"] + 2.4, z0, z0 + 6.0, x, y).cut(cyl(P["M3InsertHole"], z0, z0 + 6.0, x, y))
+    assert ring.cut(S["CubeFront"]).Volume < TOL, ("insert wall", x, y, ring.cut(S["CubeFront"]).Volume)
+report["screws"] = len(SCREWS)
 # The button cap must travel 0.4 mm inwards without touching the wall, and the board must reach the
 # actuators: cap flange to actuator top gap.
 press = S["ButtonCap"].copy()
