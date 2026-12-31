@@ -64,7 +64,7 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   free up to the board.
 - **Power.** One round board, PCB_LED_G031J (Ø30 mm, two Ø3 holes 25.4 mm apart), carries the charger
   (MCP73812) and the 3.3 V buck-boost (RT6150B, up to 800 mA). It lies over the amplifier on two posts with
-  M2.5 inserts, component side up, battery connector towards the cell. The posts stay outside the speaker
+  M3 inserts, component side up, battery connector towards the cell. The posts stay outside the speaker
   collar and the amplifier brackets, so both still come out once the board is unscrewed. There is room for
   its programming header underneath. Its micro-USB is not used and has no opening: the cube charges through
   the USB-C of the Kvadrat board.
@@ -89,7 +89,7 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   panel. In soft eTPU this hold is untested: add hot glue around the body from inside. The switch replaces
   R7, so it cuts the converter and the amplifier while the charger stays on the cell: the cube charges when off.
 - **Joint.** The halves meet at the board's top surface with a 3 mm lap inside the 2.8 mm wall. Four
-  M3 × 12 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
+  M3 × 30 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
   half: two beyond the antenna edge, two in the 3.2 mm gaps beside the board near the USB side. At
   the side bosses the front half takes the full wall thickness and the lap is interrupted. There are
   no snap tongues any more: they would not hold in a soft material.
@@ -99,13 +99,14 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   the USB-C). The sphere zones never touch the table, so the cube can lie on any face without pressing
   anything. The user button (IO38) is in the middle of the edge under a printed cap (Ø7, flush with the
   surface, flange inside). Reset is 7.62 mm (3 steps) beside it under a Ø1.6 pin hole, pressed with a paper
-  clip. The board hangs on two standoffs, two M2.5 × 5 screws from inside into M2.5 inserts.
+  clip. The board hangs on two standoffs, two M3 × 6 screws from inside into M3 inserts (holes C2 and C14
+  of the perfboard drilled to 3.2 mm; keep the holes next to them free, the heads cover them).
 
   Seen from the switch side with the display above, columns 1 to 15 from the left, rows A to D from the
   display: user button legs in columns 7 and 9, Reset in 4 and 6, both in rows A and D; screws in C2 and
   C14, drilled to Ø2.8. The board clears the case by 0.5 mm and the display ring by 0.44 mm.
-- **Display retainer:** a ring that presses the display into its pocket, held by four M2.5 × 5
-  screws into M2.5 inserts in pads on the front wall.
+- **Display retainer:** a ring that presses the display into its pocket, held by four M3 × 6
+  screws into M3 inserts in pads on the front wall.
 
 ## Print
 
@@ -127,11 +128,13 @@ it shows whether the clearances suit the printer.
 
 ## Hardware
 
-- 4 × M3 × 12 socket head screws (head Ø5.5) and 4 × M3 heat-set inserts (3 mm long, Ø4.2) for the halves.
-- 8 × M2.5 × 5 socket head screws and 8 × M2.5 heat-set inserts (3 mm long, Ø3.5): four for the display retainer, two for the button board, two for the power board.
-- Insert holes are Ø4.0 × 8 (M3) and Ø3.3 × 4 (M2.5): the same inserts and the same M3 hole as in
+- 4 × M3 × 30 socket head screws (head Ø5.5) and 4 × M3 heat-set inserts (3 mm long, Ø4.2) for the halves.
+- 8 × M3 × 6 socket head screws and 8 × the same inserts: four for the display retainer, two for the button board, two for the power board.
+- To close the case with M3 × 20 instead, set `ScrewPostEngage` to 13 and rebuild.
+- The screw posts have rounded feet (`PostFillet`, `SidePostFillet`, `PwrPostFillet`).
+- Insert holes are Ø4.0, 8 mm deep at the split and 4 to 5 mm for the short screws: the same inserts and hole as in
   the `xiao-wio-18650-tube-case` boxes. For other inserts change `M3InsertHole`, `M3InsertDepth`,
-  `M25InsertHole` and `M25InsertDepth` in the `Parameters` sheet and rebuild.
+  `M3ShortDepth` and `RetainerInsertDepth` in the `Parameters` sheet and rebuild.
 - Button board: perfboard 15 × 4 holes, two tact switches 6 × 6 × 5 mm (actuator 5 mm above the board).
 
 ## Assembly

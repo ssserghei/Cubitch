@@ -46,15 +46,15 @@ DEFAULTS = [
     ("Display (1.28in GC9A01, 12 pin)", None),
     ("DisplayDiameter", 35.6), ("DisplayThickness", 1.5), ("DisplayClearance", 0.2),
     ("DisplayWindow", 33.4), ("DisplaySkin", 1.2), ("DisplayTailWidth", 14.0), ("DisplayTailLength", 4.0),
-    ("RetainerDiameter", 50.0), ("RetainerHole", 30.0), ("RetainerThickness", 3.6),
+    ("RetainerDiameter", 50.0), ("RetainerHole", 30.0), ("RetainerThickness", 4.4),
     ("RetainerPadRadius", 21.5), ("RetainerPadDiameter", 7.0), ("RetainerPadHeight", 2.0),
-    ("M25InsertHole", 3.3), ("M25InsertDepth", 4.0), ("M25Clearance", 2.9),
+    ("RetainerInsertDepth", 4.0),
     ("Joint", None),
     ("ScrewX", 21.0), ("ScrewY", 24.0), ("ScrewPostDiameter", 10.0), ("ScrewHeadHole", 6.2),
-    ("ScrewClearance", 3.4), ("ScrewPostEngage", 5.0), ("SideScrewX", 34.9), ("SideScrewY", -25.0),
+    ("ScrewClearance", 3.4), ("ScrewPostEngage", 23.0), ("SideScrewX", 34.9), ("SideScrewY", -25.0),
     ("SideBossWidth", 9.5), ("SideBossReach", 5.2), ("SideBossHeight", 9.0),
-    # Inserts on hand (thread x length x outside diameter): M3 x 3 x 4.2, M2.5 x 3 x 3.5.
-    ("M3InsertHole", 4.0), ("M3InsertDepth", 8.0),
+    # Inserts on hand (thread x length x outside diameter): M3 x 3 x 4.2. Screws on hand: M3 x 6, 20 and 30.
+    ("M3InsertHole", 4.0), ("M3InsertDepth", 8.0), ("M3ShortDepth", 5.0), ("PostFillet", 4.0), ("SidePostFillet", 2.5),
     ("FfcRecessWidth", 17.0), ("FfcRecessDepth", 1.0), ("FfcRecessHeight", 12.0),
     ("GY-521 (MPU6050) - measure yours", None),
     ("GyHeaderEdge", 21.2), ("GyDepth", 16.4), ("GyThickness", 1.6), ("GyClearance", 0.3),
@@ -84,14 +84,14 @@ DEFAULTS = [
     ("CellClipWall", 2.4), ("CellClipAngle", 25.0),
     ("Charger and 3.3 V buck-boost board PCB_LED_G031J, on two posts over the amplifier", None),
     ("PwrDiameter", 30.0), ("PwrThickness", 1.6), ("PwrHolePitch", 25.4), ("PwrX", 15.4), ("PwrBottomZ", -12.0),
-    ("PwrPostDiameter", 6.5), ("PwrHeader", 8.6),
+    ("PwrPostDiameter", 7.2), ("PwrPostFillet", 3.0), ("PwrHeader", 8.6),
     ("Rocker power switch in the +Y face, 15.12 x 10.57 mm bezel", None),
     ("SwX", 0.0), ("SwZ", -15.0), ("SwBezelLength", 15.12), ("SwBezelWidth", 10.57), ("SwBezelThickness", 1.6),
     ("SwBodyLength", 13.18), ("SwBodyWidth", 8.41), ("SwBodyDepth", 7.9), ("SwPinDepth", 13.4), ("SwRockerHeight", 3.4),
     ("SwRecess", 4.0), ("SwClearance", 0.1), ("SwPanel", 1.6), ("SwLatchRoom", 1.8), ("SwWall", 2.0),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
     ("BtnBoardLength", 38.1), ("BtnBoardWidth", 10.16), ("BtnBoardThickness", 1.6), ("BtnSpacing", 7.62),
-    ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 30.48), ("BtnScrewRow", 1.27), ("BtnStandoff", 5.6),
+    ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 30.48), ("BtnScrewRow", 1.27), ("BtnStandoff", 7.0),
     ("BtnCapDiameter", 7.0), ("BtnCapClearance", 0.25), ("BtnFlangeDiameter", 9.0), ("BtnFlangeThickness", 1.0),
     ("BtnFlangeGap", 0.3), ("BtnCapRecess", 0.0), ("BtnPinHole", 1.6),
 ]
@@ -224,6 +224,34 @@ def side_screw_xys(g):
     return [(sx * g.p["SideScrewX"], g.p["SideScrewY"]) for sx in (-1, 1)]
 
 
+def rooted_post(g, shell, x, y, r, z0, z1, radius):
+    """An upright post (axis x, y) with a rounded foot where it grows out of the clean shell.
+
+    Returns the post and its foot without the shell, to be fused into the half."""
+    part = shell.fuse(cyl(r, z0, z1, x, y).common(g.outer))
+
+    def on_post(e):
+        a, b = e.FirstParameter, e.LastParameter
+        for k in range(1, 8):
+            v = e.valueAt(a + (b - a) * k / 8.0)
+            if abs(math.hypot(v.x - x, v.y - y) - r) > 1e-3:
+                return False
+            if max(abs(v.x), abs(v.y), abs(v.z)) > g.q + 1e-3 or v.Length > g.rs - g.t + 1e-3:
+                return False                                   # a seam on the outside
+        flat_top = e.BoundBox.ZLength < 1e-3 and abs(e.BoundBox.ZMin) < g.q - 1.0
+        line = e.BoundBox.XLength + e.BoundBox.YLength < 1e-3
+        wall = min(abs(abs(v.x) - g.q), abs(abs(v.y) - g.q), abs(abs(v.z) - g.q), abs(v.Length - (g.rs - g.t)))
+        return not flat_top and (not line or wall < 1e-3)
+    out = part.removeSplitter()
+    out = out.makeFillet(radius, [e for e in out.Edges if on_post(e)])
+    assert out.isValid() and len(out.Solids) == 1 and out.Volume > part.Volume, ("post fillet", x, y)
+    return out.cut(shell)
+
+
+def mirrored(shape):
+    return shape.mirror(V(0, 0, 0), V(1, 0, 0))
+
+
 def shells(g):
     p = g.p
     c, h = p["LapClearance"], p["LapHeight"]
@@ -267,19 +295,25 @@ def back_features(g, back):
         s = g.kx(x)
         adds.append(g.wall_prism("-Y", prof, s - 3.0, s + 3.0))
     # Screw posts from the back face; counterbore for the head from outside.
-    for sx in (-1, 1):
-        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, -g.q - 1.0, zs, sx * p["ScrewX"], p["ScrewY"]))
+    r = p["ScrewPostDiameter"] / 2.0
+    shell = back
+    post = rooted_post(g, shell, p["ScrewX"], p["ScrewY"], r, -g.q - 1.0, zs, p["PostFillet"])
+    adds += [post, mirrored(post)]
     # Side posts: the screw passes the gap between the board edge and the wall. Under the board the
     # post is full width and carries it; beside the board only the wall side of it remains.
     cuts = []
     # 0.5 mm further back than the lips, so the screw hole opens clearly towards the board edge.
     half = p["BoardWidth"] / 2.0 + sc + 0.5
     over = box(-half, half, -g.a, g.a, zb, g.a)
+    post = rooted_post(g, shell, p["SideScrewX"], p["SideScrewY"], r, -g.a, zs, p["SidePostFillet"]).cut(over)
+    adds += [post, mirrored(post)]
     for x, y in side_screw_xys(g):
-        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, -g.a, zs, x, y).cut(over))
         # The front boss takes the full wall here, so the inner lap is interrupted.
         w = p["SideBossWidth"] / 2.0 + p["LapClearance"]
         cuts.append(box(math.copysign(g.a, x), math.copysign(g.q - 1.0, x), y - w, y + w, zs, zs + p["LapHeight"] + 1))
+    h, r = p["PwrHolePitch"] / 2.0, p["PwrPostDiameter"] / 2.0
+    for y in (p["AmpY"] - h, p["AmpY"] + h):
+        adds.append(rooted_post(g, shell, p["PwrX"], y, r, -g.q - 1.0, p["PwrBottomZ"], p["PwrPostFillet"]))
     for extra in (speaker_features(g), cell_features(g), amp_features(g), power_features(g), switch_features(g)):
         adds += extra[0]
         cuts += extra[1]
@@ -327,9 +361,10 @@ def front_features(g, front):
     cuts.append(g.wall_prism("-X", [(n0, z0 - 1), (n1, z0 - 1), (n1, z_top), (n0, z_top)],
                              yc - gw / 2.0 - gc / 2.0, yc + gw / 2.0 + gc / 2.0))
     # Screw bosses: columns from the front face down to the split, pilot hole for M3.
-    for sx in (-1, 1):
-        x, y = sx * p["ScrewX"], p["ScrewY"]
-        adds.append(cyl(p["ScrewPostDiameter"] / 2.0, zs, g.q + 1.0, x, y))
+    post = rooted_post(g, front, p["ScrewX"], p["ScrewY"], p["ScrewPostDiameter"] / 2.0, zs, g.q + 1.0, p["PostFillet"])
+    # The foot makes room for the display ring.
+    post = post.cut(cyl(p["RetainerDiameter"] / 2.0 + 0.4, g.q - p["RetainerThickness"] - 1.0, g.q))
+    adds += [post, mirrored(post)]
     # Side bosses over the board edge: full wall thickness, 45 deg taper at the top end.
     reach, hb = p["SideBossReach"], p["SideBossHeight"]
     prof = [(-g.t, zs), (reach, zs), (reach, zs + hb), (-1.0, zs + hb + reach + 1.0), (-g.t, zs + hb + reach + 1.0)]
@@ -354,8 +389,8 @@ def front_features(g, front):
         x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
         y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
         adds.append(cyl(p["RetainerPadDiameter"] / 2.0, g.q - p["RetainerPadHeight"], g.q + 0.5, x, y))
-        cuts.append(cyl(p["M25InsertHole"] / 2.0, g.q - p["RetainerPadHeight"] - 1,
-                        g.q - p["RetainerPadHeight"] + p["M25InsertDepth"], x, y))
+        cuts.append(cyl(p["M3InsertHole"] / 2.0, g.q - p["RetainerPadHeight"] - 1,
+                        g.q - p["RetainerPadHeight"] + p["RetainerInsertDepth"], x, y))
     for extra in (button_features(g), mic_features(g)):
         adds += extra[0]
         cuts += extra[1]
@@ -466,10 +501,10 @@ def power_features(g):
     still go in and out from above once this board is unscrewed.
     """
     p = g.p
-    x, zb, r = p["PwrX"], p["PwrBottomZ"], p["PwrPostDiameter"] / 2.0
+    x, zb = p["PwrX"], p["PwrBottomZ"]
     h = p["PwrHolePitch"] / 2.0
     y0, y1 = p["AmpY"] - h, p["AmpY"] + h
-    adds = [cyl(r, -g.q - 1.0, zb, x, y0), cyl(r, -g.q - 1.0, zb, x, y1)]
+    adds = []                                                  # the posts themselves: back_features
     # Ribs against wobble in the soft plastic: one to the screw post of the case, one along the floor.
     sx, sy = 21.0, 24.0
     n = math.hypot(sx - x, sy - y1)
@@ -479,7 +514,7 @@ def power_features(g):
     adds.append(Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(0, 0, zb - 3.0 + g.q + 1.0)))
     pts = [V(x - 1.0, y0, -g.q - 1.0), V(x - 1.0, y0 - 9.0, -g.q - 1.0), V(x - 1.0, y0 - 9.0, -g.q + 1.0), V(x - 1.0, y0, zb - 3.0)]
     adds.append(Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(2.0, 0, 0)))
-    cuts = [cyl(p["M25InsertHole"] / 2.0, zb - p["M25InsertDepth"], zb + 1.0, x, y) for y in (y0, y1)]
+    cuts = [cyl(p["M3InsertHole"] / 2.0, zb - p["M3ShortDepth"], zb + 1.0, x, y) for y in (y0, y1)]
     return adds, cuts
 
 
@@ -623,7 +658,10 @@ def retainer(g):
         x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
         y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
         ring = ring.cut(cyl(p["RetainerPadDiameter"] / 2.0 + 0.3, z1 - p["RetainerPadHeight"] - 0.2, z1 + 1, x, y))
-        ring = ring.cut(cyl(p["M25Clearance"] / 2.0, z0 - 1, z1 + 1, x, y))
+        ring = ring.cut(cyl(p["ScrewClearance"] / 2.0, z0 - 1, z1 + 1, x, y))
+    # Room for the end of the button board.
+    hl, hw, bt = p["BtnBoardLength"] / 2.0 + 0.5, p["BtnBoardWidth"] / 2.0 + 0.5, button_levels(g)[3]
+    ring = ring.cut(placed(box(-hl, hl, -hw, hw, bt - 14.0, bt + 0.6)))
     return ring.removeSplitter()
 
 
@@ -681,7 +719,7 @@ def dummies(g):
     # Micro-USB (not used in the cube) and the 1.25 mm battery connector, both over the rim.
     pwr = pwr.fuse(turned(box(-2.5, 3.3, -4.0, 4.0, zt, zt + 2.8), -30, 11.55, -6.67))
     pwr = pwr.fuse(turned(box(-2.6, 3.0, -2.1, 2.1, zt, zt + 3.5), 210, -10.6, -6.1))
-    pwr = pwr.fuse(box(x - 5.0, x + 11.5, y - 9.5, y + 10.0, zt, zt + 1.5))
+    pwr = pwr.fuse(box(x - 5.0, x + 11.5, y - 9.5, y + 9.9, zt, zt + 1.5))
     pwr = pwr.fuse(box(x - 8.3, x - 5.7, y - 6.4, y + 6.4, zb - p["PwrHeader"], zb))
     pwr = pwr.fuse(box(x - 3.2, x + 11.5, y - 6.0, y + 6.0, zb - 1.8, zb))
     d["PowerBoard"] = pwr
@@ -770,7 +808,7 @@ def button_features(g):
     so_top = math.sqrt((g.rs - g.t) ** 2 - (hs + r_out) ** 2 - (ys + r_out) ** 2) + 0.8
     for sx in (-1, 1):
         adds.append(placed(cyl(p["BtnStandoff"] / 2.0, board_top, so_top, sx * hs, ys)))
-        cuts.append(placed(cyl(p["M25InsertHole"] / 2.0, board_top - 1, board_top + p["M25InsertDepth"], sx * hs, ys)))
+        cuts.append(placed(cyl(p["M3InsertHole"] / 2.0, board_top - 1, board_top + p["M3ShortDepth"], sx * hs, ys)))
     # The board comes in from the middle of the cube: a notch in the screw bosses lets its ends pass.
     hl, hw = p["BtnBoardLength"] / 2.0 + 0.5, p["BtnBoardWidth"] / 2.0 + 0.5
     cuts.append(placed(box(-hl, hl, -hw, hw, board_top - 14.0, board_top)))
