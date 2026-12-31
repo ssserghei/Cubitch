@@ -22,10 +22,14 @@ STYLE = {
     "BoardParts": ((0.35, 0.35, 0.40), 0),
     "Display": ((0.08, 0.08, 0.12), 0),
     "GY521": ((0.15, 0.30, 0.70), 0),
-    "BatteryReserve": ((0.70, 0.70, 0.70), 60),
-    "SpeakerReserve": ((0.60, 0.35, 0.70), 50),
-    "AmpReserve": ((0.80, 0.30, 0.30), 50),
-    "MicReserve": ((0.30, 0.70, 0.70), 50),
+    "Battery": ((0.30, 0.65, 0.35), 0),
+    "Speaker": ((0.25, 0.25, 0.28), 0),
+    "Amp": ((0.80, 0.30, 0.30), 0),
+    "PowerBoard": ((0.13, 0.30, 0.55), 0),
+    "Switch": ((0.92, 0.90, 0.82), 0),
+    "Mic": ((0.30, 0.70, 0.70), 0),
+    "SpeakerInsert": ((0.95, 0.85, 0.30), 0),
+    "DisplayPlug": ((0.15, 0.15, 0.17), 0),
     "ButtonCap": ((0.85, 0.15, 0.20), 0),
     "ButtonBoard": ((0.10, 0.45, 0.25), 0),
 }
@@ -94,12 +98,17 @@ with open(LOG, "w", encoding="utf-8") as log:
             get(n).Placement.Base = V(0, 0, 0)
 
         # Back half with the board, from above.
-        show_only(doc, ("CubeBack", "Board", "BoardParts", "BatteryReserve"))
+        show_only(doc, ("CubeBack", "Board", "BoardParts", "Battery"))
         look(view, (-0.35, 0.45, -0.82))
         snap(view, "back_with_board.png")
 
+        # Back half without the board: speaker, battery and the amplifier in its brackets.
+        show_only(doc, ("CubeBack", "Speaker", "SpeakerInsert", "Battery", "Amp", "PowerBoard", "Switch"))
+        look(view, (0.55, 0.45, -1.0))
+        snap(view, "back_modules.png")
+
         # Front half from inside: tabs, GY-521 rails, screw bosses, display pocket.
-        show_only(doc, ("CubeFront", "GY521", "DisplayRetainer", "SpeakerReserve", "AmpReserve", "MicReserve"))
+        show_only(doc, ("CubeFront", "GY521", "DisplayRetainer", "Mic"))
         look(view, (-0.35, 0.45, 0.82), up=V(0, 1, 0))
         snap(view, "front_inside.png")
 
@@ -111,12 +120,17 @@ with open(LOG, "w", encoding="utf-8") as log:
         look(view, (0.3, -0.7, -0.65))
         snap(view, "buttons_outside.png")
 
+        # Speaker face with the sound holes.
+        show_only(doc, PARTS + ("Display",))
+        look(view, (-0.5, 0.45, 0.75))
+        snap(view, "speaker_grille.png")
+
         # Sections through the USB-C (X = UsbX) and through the screw (X = ScrewX).
         temps = []
-        for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecButton", -5.3)):
+        for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecSidescrew", 34.9), ("SecButton", -5.3)):
             half = Part.makeBox(200, 200, 200, V(x, -100, -100))
             for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "GY521",
-                      "BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve", "ButtonCap", "ButtonBoard"):
+                      "Battery", "Speaker", "SpeakerInsert", "Amp", "PowerBoard", "Switch", "Mic", "DisplayPlug", "ButtonCap", "ButtonBoard"):
                 o = doc.addObject("Part::Feature", label + n)
                 o.Shape = get(n).Shape.common(half)
                 o.ViewObject.ShapeColor = STYLE[n][0]
@@ -125,6 +139,17 @@ with open(LOG, "w", encoding="utf-8") as log:
             show_only(doc, tuple(o.Label for o in temps if o.Label.startswith(label)))
             look(view, (1, 0, 0), up=V(0, 0, 1))
             snap(view, "section_%s.png" % label[3:].lower(), 1400, 1400)
+        # Section through the speaker, along X.
+        half = Part.makeBox(200, 200, 200, V(-100, 0, -100))
+        for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "Speaker", "SpeakerInsert", "Battery"):
+            o = doc.addObject("Part::Feature", "SecSpeaker" + n)
+            o.Shape = get(n).Shape.common(half)
+            o.ViewObject.ShapeColor = STYLE[n][0]
+            o.ViewObject.DisplayMode = "Shaded"
+            temps.append(o)
+        show_only(doc, tuple(o.Label for o in temps if o.Label.startswith("SecSpeaker")))
+        look(view, (0, 1, 0), up=V(0, 0, 1))
+        snap(view, "section_speaker.png", 1400, 1400)
         for o in temps:
             doc.removeObject(o.Name)
 
