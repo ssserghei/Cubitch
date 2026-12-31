@@ -13,7 +13,7 @@ Parts (the halves are printed in soft eTPU, 0.4 nozzle, 0.2 layers; the ring in 
   from behind: two beyond the antenna edge, two in the gaps beside the board near the USB side.
 - CubeFront: front half with the display window. Tabs press the board onto the ledges, rails
   hold the GY-521 parallel to the -X face, four bosses carry M3 threaded inserts.
-- DisplayRetainer: ring that holds the round display in its pocket, four M2.5 screws into inserts.
+- DisplayRetainer: ring that holds the round display in its pocket, four M3 x 6 screws into inserts.
 
 Creates enclosure/cad/cubitch_cube.FCStd on the first run. Later runs read the `Parameters`
 sheet in that document and rebuild every shape.
