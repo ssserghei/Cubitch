@@ -26,7 +26,7 @@ SCREWS = [(s * P["ScrewX"], P["ScrewY"]) for s in (-1, 1)] + [(s * P["SideScrewX
 App.closeDocument(doc.Name)
 
 printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap"]
-dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "BatteryReserve", "SpeakerReserve", "AmpReserve",
+dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "BatteryReserve", "Speaker", "AmpReserve",
          "MicReserve", "ButtonBoard"]
 report = {}
 for name in printed:
@@ -47,7 +47,7 @@ report["parts_to_front"] = gap("BoardParts", "CubeFront")
 report["parts_to_back"] = gap("BoardParts", "CubeBack")
 report["display_to_retainer"] = gap("Display", "DisplayRetainer")
 report["gy_to_front"] = gap("GY521", "CubeFront")
-for r in ("BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve"):
+for r in ("BatteryReserve", "Speaker", "AmpReserve", "MicReserve"):
     report[r] = min(gap(r, "CubeBack"), gap(r, "CubeFront"))
 
 # Sweeps: the front half lifts off (+Z); the GY-521 slides out
@@ -75,7 +75,7 @@ def cyl(d, z0, z1, x, y):
 for x, y in SCREWS:
     shank = cyl(3.0, P["BoardTopZ"] - P["ScrewPostEngage"], P["BoardTopZ"] - P["ScrewPostEngage"] + 12.0, x, y)
     head = cyl(5.5, -39.0, P["BoardTopZ"] - P["ScrewPostEngage"] - 0.01, x, y)
-    for f in ("Board", "BoardParts", "GY521", "BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve"):
+    for f in ("Board", "BoardParts", "GY521", "BatteryReserve", "Speaker", "AmpReserve", "MicReserve"):
         assert min(shank.distToShape(S[f])[0], head.distToShape(S[f])[0]) > 0.3, ("screw", x, y, f)
     for part, tool in (("CubeBack", shank), ("CubeBack", head)):
         assert tool.common(S[part]).Volume < TOL, ("screw hole", x, y, part)
@@ -95,10 +95,25 @@ small = [m25(V(x, y, 0), V(0, 0, 1), S["DisplayRetainer"].BoundBox.ZMin)
 board_back = min(v.Point.dot(edge) for v in S["ButtonBoard"].Vertexes)
 small += [m25(V(x, 0, 0), edge, board_back) for x in (-12.5, 12.5)]
 for head, shank in small:
-    for f in ("CubeFront", "GY521", "SpeakerReserve", "AmpReserve", "MicReserve", "ButtonCap"):
+    for f in ("CubeFront", "GY521", "Speaker", "AmpReserve", "MicReserve", "ButtonCap"):
         assert head.common(S[f]).Volume < TOL, ("M2.5 head", f)
         assert shank.common(S[f]).Volume < TOL, ("M2.5 shank", f)
 report["small_screw_head_gap"] = round(min(h.distToShape(S["CubeFront"])[0] for h, _ in small), 2)
+# The speaker snaps in from inside; only the soft lip may resist. It lifts off with the front half.
+n_max = 0.0
+sp = S["Speaker"].copy()
+for _ in range(16):
+    sp.translate(V(-0.5, 0, 0))
+    n_max = max(n_max, sp.common(S["CubeFront"]).Volume)
+report["speaker_lip_overlap"] = round(n_max, 1)
+assert 5.0 < n_max < 60.0, n_max
+report["speaker_lift_overlap"] = round(sweep_free("Speaker", ["CubeBack", "BoardAll"], V(0, 0, 1.0), 15), 4)
+assert report["speaker_lift_overlap"] < TOL
+fixed = [n for n in ("Board", "BoardParts", "GY521", "BatteryReserve", "AmpReserve", "MicReserve", "ButtonBoard", "Display")]
+for n in fixed:
+    assert S["Speaker"].common(S[n]).Volume < TOL, ("speaker", n)
+report["speaker_to_board_parts"] = gap("Speaker", "BoardParts")
+report["speaker_to_mic"] = gap("Speaker", "MicReserve")
 # The button cap must travel 0.4 mm inwards without touching the wall, and the board must reach the
 # actuators: cap flange to actuator top gap.
 press = S["ButtonCap"].copy()

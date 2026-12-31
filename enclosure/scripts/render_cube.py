@@ -23,7 +23,7 @@ STYLE = {
     "Display": ((0.08, 0.08, 0.12), 0),
     "GY521": ((0.15, 0.30, 0.70), 0),
     "BatteryReserve": ((0.70, 0.70, 0.70), 60),
-    "SpeakerReserve": ((0.60, 0.35, 0.70), 50),
+    "Speaker": ((0.25, 0.25, 0.28), 0),
     "AmpReserve": ((0.80, 0.30, 0.30), 50),
     "MicReserve": ((0.30, 0.70, 0.70), 50),
     "ButtonCap": ((0.85, 0.15, 0.20), 0),
@@ -99,7 +99,7 @@ with open(LOG, "w", encoding="utf-8") as log:
         snap(view, "back_with_board.png")
 
         # Front half from inside: tabs, GY-521 rails, screw bosses, display pocket.
-        show_only(doc, ("CubeFront", "GY521", "DisplayRetainer", "SpeakerReserve", "AmpReserve", "MicReserve"))
+        show_only(doc, ("CubeFront", "GY521", "DisplayRetainer", "Speaker", "AmpReserve", "MicReserve"))
         look(view, (-0.35, 0.45, 0.82), up=V(0, 1, 0))
         snap(view, "front_inside.png")
 
@@ -111,12 +111,17 @@ with open(LOG, "w", encoding="utf-8") as log:
         look(view, (0.3, -0.7, -0.65))
         snap(view, "buttons_outside.png")
 
+        # Speaker face with the sound holes.
+        show_only(doc, PARTS + ("Display",))
+        look(view, (-0.85, 0.35, -0.4))
+        snap(view, "speaker_grille.png")
+
         # Sections through the USB-C (X = UsbX) and through the screw (X = ScrewX).
         temps = []
         for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecSidescrew", 34.9), ("SecButton", -5.3)):
             half = Part.makeBox(200, 200, 200, V(x, -100, -100))
             for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "GY521",
-                      "BatteryReserve", "SpeakerReserve", "AmpReserve", "MicReserve", "ButtonCap", "ButtonBoard"):
+                      "BatteryReserve", "Speaker", "AmpReserve", "MicReserve", "ButtonCap", "ButtonBoard"):
                 o = doc.addObject("Part::Feature", label + n)
                 o.Shape = get(n).Shape.common(half)
                 o.ViewObject.ShapeColor = STYLE[n][0]
@@ -125,6 +130,17 @@ with open(LOG, "w", encoding="utf-8") as log:
             show_only(doc, tuple(o.Label for o in temps if o.Label.startswith(label)))
             look(view, (1, 0, 0), up=V(0, 0, 1))
             snap(view, "section_%s.png" % label[3:].lower(), 1400, 1400)
+        # Section through the speaker, along X.
+        half = Part.makeBox(200, 200, 200, V(-100, 0, -100))
+        for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "Speaker", "BatteryReserve"):
+            o = doc.addObject("Part::Feature", "SecSpeaker" + n)
+            o.Shape = get(n).Shape.common(half)
+            o.ViewObject.ShapeColor = STYLE[n][0]
+            o.ViewObject.DisplayMode = "Shaded"
+            temps.append(o)
+        show_only(doc, tuple(o.Label for o in temps if o.Label.startswith("SecSpeaker")))
+        look(view, (0, 1, 0), up=V(0, 0, 1))
+        snap(view, "section_speaker.png", 1400, 1400)
         for o in temps:
             doc.removeObject(o.Name)
 

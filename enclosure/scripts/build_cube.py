@@ -59,6 +59,12 @@ DEFAULTS = [
     ("GY-521 (MPU6050) - measure yours", None),
     ("GyLength", 21.2), ("GyWidth", 16.4), ("GyThickness", 1.6), ("GyClearance", 0.3),
     ("GyCenterY", -9.0), ("GyBottomAboveBoard", 4.0), ("GyBackGap", 2.0),
+    ("Speaker FUET FS28DS0820-H9.4-R01 (LCSC C5156351), +X face", None),
+    ("SpkZ", 20.0), ("SpkDiameter", 28.0), ("SpkFlange", 2.0), ("SpkDepth", 9.4), ("SpkSurround", 1.6),
+    ("SpkSurroundDiameter", 25.6), ("SpkBasketDiameter", 26.2), ("SpkMagnetDiameter", 21.5), ("SpkMagnetHeight", 2.8),
+    ("SpkSeat", 1.4), ("SpkRecess", 0.8), ("SpkRecessDiameter", 26.0), ("SpkPocketClearance", 0.2),
+    ("SpkCollarWall", 2.0), ("SpkLipDiameter", 27.0), ("SpkLipLength", 1.2), ("SpkNotch", 8.0),
+    ("SpkHole", 2.0), ("SpkHolePitch", 3.2), ("SpkGrilleRadius", 10.6),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
     ("BtnBoardLength", 30.0), ("BtnBoardWidth", 10.0), ("BtnBoardThickness", 1.6), ("BtnSpacing", 10.0),
     ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 25.0), ("BtnStandoff", 5.6),
@@ -272,7 +278,6 @@ def front_features(g, front):
         adds.append(g.wall_prism(side, prof, s - width / 2.0, s + width / 2.0))
     gx, gy, press = g.gap_x, p["BoardUsbGap"], p["BoardPress"]
     tab("-X", g.ky(8.0), 8.0, gx + press)
-    tab("+X", g.ky(28.5), 8.0, gx + press)
     tab("+X", g.ky(5.0), 2.6, gx + press)
     tab("-Y", g.kx(65.0), 8.0, gy + press)
     # GY-521 rails on the -X wall: the module stands parallel to the -X face, slides in from the split.
@@ -320,14 +325,66 @@ def front_features(g, front):
         adds.append(cyl(p["RetainerPadDiameter"] / 2.0, g.q - p["RetainerPadHeight"], g.q + 0.5, x, y))
         cuts.append(cyl(p["M25InsertHole"] / 2.0, g.q - p["RetainerPadHeight"] - 1,
                         g.q - p["RetainerPadHeight"] + p["M25InsertDepth"], x, y))
-    b_adds, b_cuts = button_features(g)
-    adds += b_adds
-    cuts += b_cuts
+    for extra in (button_features(g), speaker_features(g)):
+        adds += extra[0]
+        cuts += extra[1]
     for f in adds:
         front = front.fuse(f.common(g.outer))
     for f in cuts:
         front = front.cut(f)
     return front
+
+
+def speaker_features(g):
+    """Snap-in collar for the speaker on the +X wall and the sound holes in front of it.
+
+    The flange rests on a seat, a recess leaves room for the surround, and a lip in the soft plastic
+    snaps over the flange. n = distance inward from the inner wall plane.
+    """
+    p = g.p
+    zc, seat = p["SpkZ"], p["SpkSeat"]
+
+    def disc(d, n0, n1, d1=None):
+        base, axis = V(g.q - n0, 0, zc), V(-1, 0, 0)
+        if d1 is None:
+            return Part.makeCylinder(d / 2.0, n1 - n0, base, axis)
+        return Part.makeCone(d / 2.0, d1 / 2.0, n1 - n0, base, axis)
+
+    groove = seat + p["SpkFlange"] + p["SpkPocketClearance"]
+    tip = groove + p["SpkLipLength"]
+    pocket = p["SpkDiameter"] + 2 * p["SpkPocketClearance"]
+    outer = pocket + 2 * p["SpkCollarWall"]
+    collar = disc(outer, -1.0, tip)
+    # The front half prints display face down: a 45 deg gusset carries the collar.
+    end = Part.Face(Part.Wire(Part.makeCircle(outer / 2.0, V(g.q - tip, 0, zc), V(1, 0, 0))))
+    collar = collar.fuse(end.extrude(V(tip + 1.0, 0, tip + 1.0)))
+    collar = collar.common(rounded_cube(g.a - 1.0, g.rs - 1.0))      # never reaches the outer surface
+    # Clear of the back half's lap.
+    low = g.zs + p["LapHeight"] + 0.2
+    collar = collar.cut(box(0, g.a, -g.a, g.a, -g.a, low))
+    cuts = [disc(p["SpkRecessDiameter"], -p["SpkRecess"], seat + 0.1), disc(pocket, seat, groove),
+            disc(p["SpkLipDiameter"], groove - 0.1, tip + 20.0), disc(p["SpkLipDiameter"], tip - 0.8, tip + 0.01, pocket + 0.4)]
+    # Solder tags and wires leave towards the board.
+    h = p["SpkNotch"] / 2.0
+    cuts.append(box(g.q - seat, g.q - tip - 1.0, -h, h, 0.0, zc - 11.0))
+    pitch, rg = p["SpkHolePitch"], p["SpkGrilleRadius"]
+    for i in range(-6, 7):
+        for j in range(-6, 7):
+            y, z = pitch * (i + (j % 2) / 2.0), pitch * j * math.sqrt(3) / 2.0
+            if math.hypot(y, z) <= rg:
+                cuts.append(Part.makeCylinder(p["SpkHole"] / 2.0, 4.0, V(g.q - 0.5, y, zc + z), V(1, 0, 0)))
+    return [collar], cuts
+
+
+def speaker_dummy(g):
+    p = g.p
+    def disc(d, n0, n1):
+        return Part.makeCylinder(d / 2.0, n1 - n0, V(g.q - n0, 0, p["SpkZ"]), V(-1, 0, 0))
+    n = p["SpkSeat"] + 0.02
+    back = n + p["SpkDepth"]
+    s = disc(p["SpkSurroundDiameter"], n - p["SpkSurround"], n).fuse(disc(p["SpkDiameter"], n, n + p["SpkFlange"]))
+    s = s.fuse(disc(p["SpkBasketDiameter"], n + p["SpkFlange"], back - p["SpkMagnetHeight"]))
+    return s.fuse(disc(p["SpkMagnetDiameter"], back - p["SpkMagnetHeight"], back)).removeSplitter()
 
 
 def common_cuts(g, part):
@@ -368,6 +425,7 @@ def dummies(g):
     p = g.p
     d = {}
     hw = p["BoardWidth"] / 2.0
+    d["Speaker"] = speaker_dummy(g)
     d["Board"] = box(-hw, hw, g.edge_y, g.edge_y + p["BoardDepth"], g.zb, g.zs)
     comps = None
     for name, x0, x1, y0, y1, hgt in TOP_PARTS:
@@ -399,9 +457,8 @@ def dummies(g):
         box(-g.q + n0 + p["GyThickness"], -g.q + n0 + p["GyThickness"] + 2.5, yc - 5, yc + 5, z0 + 6, z0 + 12))
     # Reserves for parts that come later.
     d["BatteryReserve"] = box(-25, 25, -19, 15, -g.q + 0.5, -g.q + 10.5)            # LiPo 103450: 10 x 34 x 50
-    d["SpeakerReserve"] = Part.makeCylinder(10.0, 4.0, V(g.q - 0.5, 0.0, 22.0), V(-1, 0, 0))   # 20 mm speaker
     d["AmpReserve"] = box(-9.5, 9.5, g.q - 5.0, g.q - 1.0, 4.0, 22.0)               # MAX98357A breakout
-    d["MicReserve"] = Part.makeCylinder(7.0, 3.0, V(g.q - 0.5, 20.0, 20.0), V(-1, 0, 0))  # INMP441 board
+    d["MicReserve"] = Part.makeCylinder(7.0, 3.0, V(g.q - 0.5, 24.0, 12.8), V(-1, 0, 0))  # INMP441 board
     return d
 
 
@@ -487,6 +544,9 @@ def main():
     shapes = {"CubeBack": back, "CubeFront": front, "DisplayRetainer": retainer(g), "ButtonCap": button_cap(g)}
     shapes.update(dummies(g))
     shapes["ButtonBoard"] = button_dummies(g)
+    for obj in list(doc.Objects):
+        if obj.TypeId == "Part::Feature" and obj.Label not in shapes:
+            doc.removeObject(obj.Name)
     for label, shape in shapes.items():
         found = doc.getObjectsByLabel(label)
         obj = found[0] if found else doc.addObject("Part::Feature", label)
