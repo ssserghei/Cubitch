@@ -21,12 +21,13 @@ doc = App.openDocument(TARGET)
 S = {o.Label: o.Shape for o in doc.Objects if hasattr(o, "Shape") and o.TypeId != "Spreadsheet::Sheet"}
 sheet = doc.getObjectsByLabel("Parameters")[0]
 P = {n: float(getattr(sheet.get(n), "Value", sheet.get(n))) for n in (
-    "BoardTopZ", "ScrewPostEngage", "ScrewX", "ScrewY", "SideScrewX", "SideScrewY", "M3InsertHole")}
+    "BoardTopZ", "ScrewPostEngage", "ScrewX", "ScrewY", "SideScrewX", "SideScrewY", "M3InsertHole",
+    "M25InsertHole", "AmpY", "PwrX", "PwrBottomZ", "PwrHolePitch", "PwrThickness")}
 SCREWS = [(s * P["ScrewX"], P["ScrewY"]) for s in (-1, 1)] + [(s * P["SideScrewX"], P["SideScrewY"]) for s in (-1, 1)]
 App.closeDocument(doc.Name)
 
 printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap", "SpeakerInsert"]
-dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "Battery", "ChargerReserve", "BuckBoostReserve", "Speaker", "Amp", "AmpWires",
+dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "Battery", "PowerBoard", "PowerWires", "Speaker", "Amp", "AmpWires",
          "Mic", "MicWires", "GY521Wires", "DisplayPlug", "ButtonBoard"]
 report = {}
 for name in printed:
@@ -95,13 +96,26 @@ small = [m25(V(x, y, 0), V(0, 0, 1), S["DisplayRetainer"].BoundBox.ZMin)
 board_back = min(v.Point.dot(edge) for v in S["ButtonBoard"].Vertexes)
 row = V(0, 1, -1).normalize() * 1.27
 small += [m25(V(x, 0, 0) + row, edge, board_back) for x in (-15.24, 15.24)]
+pwr = [m25(V(P["PwrX"], P["AmpY"] + k * P["PwrHolePitch"] / 2, 0), V(0, 0, -1), -P["PwrBottomZ"] - P["PwrThickness"] - 0.02) for k in (-1, 1)]
+for head, shank in pwr:
+    for f in ("CubeBack", "PowerBoard", "Board", "BoardParts", "Amp", "AmpWires", "Battery"):
+        assert head.common(S[f]).Volume < TOL and shank.common(S[f]).Volume < TOL, ("power board screw", f)
+for k in (-1, 1):
+    x, y, z = P["PwrX"], P["AmpY"] + k * P["PwrHolePitch"] / 2, P["PwrBottomZ"]
+    wall = cyl(P["M25InsertHole"] + 2.4, z - 4.0, z, x, y).cut(cyl(P["M25InsertHole"], z - 4.0, z, x, y))
+    assert wall.cut(S["CubeBack"]).Volume < TOL, "power board insert wall"
+report["power_board_lift_overlap"] = round(sweep_free("PowerBoard", ["CubeBack", "Battery", "Amp", "AmpWires"], V(0, 0, 1.0), 15), 4)
+assert report["power_board_lift_overlap"] < TOL
+report["power_board_to_amp"] = gap("PowerBoard", "Amp")
+report["power_board_to_round_speaker"] = gap("PowerBoard", "SpeakerRound")
+report["power_board_to_board"] = min(gap("PowerBoard", "Board"), gap("PowerBoard", "BoardParts"))
 for head, shank in small:
     for f in ("CubeFront", "GY521", "Speaker", "Amp", "Mic", "ButtonCap"):
         assert head.common(S[f]).Volume < TOL, ("M2.5 head", f)
         assert shank.common(S[f]).Volume < TOL, ("M2.5 shank", f)
 report["small_screw_head_gap"] = round(min(h.distToShape(S["CubeFront"])[0] for h, _ in small), 2)
 # The insert with the small speaker and the round speaker use the same collar: each snaps in past the lip.
-for n in ("CubeBack", "Battery", "ChargerReserve", "BuckBoostReserve", "Amp", "Board", "BoardParts"):
+for n in ("CubeBack", "Battery", "PowerBoard", "PowerWires", "Amp", "Board", "BoardParts"):
     assert S["SpeakerRound"].common(S[n]).Volume < TOL, ("round speaker", n)
 for n in ("SpeakerInsert", "SpeakerRound"):
     m, worst = S[n].copy(), 0.0

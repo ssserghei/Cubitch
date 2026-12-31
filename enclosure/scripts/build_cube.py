@@ -82,6 +82,9 @@ DEFAULTS = [
     ("Battery: 21350 vape cell with tape and tabs, as in the gopro-box of xiao-wio-18650-tube-case", None),
     ("CellDiameter", 21.5), ("CellLength", 37.0), ("CellClearance", 0.4), ("CellX", -20.2), ("CellY", -2.0), ("CellZ", -17.4),
     ("CellClipWall", 2.4), ("CellClipAngle", 25.0),
+    ("Charger and 3.3 V buck-boost board PCB_LED_G031J, on two posts over the amplifier", None),
+    ("PwrDiameter", 30.0), ("PwrThickness", 1.6), ("PwrHolePitch", 25.4), ("PwrX", 15.4), ("PwrBottomZ", -12.0),
+    ("PwrPostDiameter", 6.5), ("PwrHeader", 8.6),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
     ("BtnBoardLength", 38.1), ("BtnBoardWidth", 10.16), ("BtnBoardThickness", 1.6), ("BtnSpacing", 7.62),
     ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 30.48), ("BtnScrewRow", 1.27), ("BtnStandoff", 5.6),
@@ -273,7 +276,7 @@ def back_features(g, back):
         # The front boss takes the full wall here, so the inner lap is interrupted.
         w = p["SideBossWidth"] / 2.0 + p["LapClearance"]
         cuts.append(box(math.copysign(g.a, x), math.copysign(g.q - 1.0, x), y - w, y + w, zs, zs + p["LapHeight"] + 1))
-    for extra in (speaker_features(g), cell_features(g), amp_features(g)):
+    for extra in (speaker_features(g), cell_features(g), amp_features(g), power_features(g)):
         adds += extra[0]
         cuts += extra[1]
     for f in adds:
@@ -452,6 +455,30 @@ def amp_features(g):
     return adds, cuts
 
 
+def power_features(g):
+    """Two posts with inserts for the round charger and buck-boost board.
+
+    They stand right outside the amplifier brackets and outside the collar of the round speaker, so both
+    still go in and out from above once this board is unscrewed.
+    """
+    p = g.p
+    x, zb, r = p["PwrX"], p["PwrBottomZ"], p["PwrPostDiameter"] / 2.0
+    h = p["PwrHolePitch"] / 2.0
+    y0, y1 = p["AmpY"] - h, p["AmpY"] + h
+    adds = [cyl(r, -g.q - 1.0, zb, x, y0), cyl(r, -g.q - 1.0, zb, x, y1)]
+    # Ribs against wobble in the soft plastic: one to the screw post of the case, one along the floor.
+    sx, sy = 21.0, 24.0
+    n = math.hypot(sx - x, sy - y1)
+    ux, uy = (sx - x) / n, (sy - y1) / n
+    pts = [V(x - uy, y1 + ux, -g.q - 1.0), V(x + uy, y1 - ux, -g.q - 1.0),
+           V(sx + uy, sy - ux, -g.q - 1.0), V(sx - uy, sy + ux, -g.q - 1.0)]
+    adds.append(Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(0, 0, zb - 3.0 + g.q + 1.0)))
+    pts = [V(x - 1.0, y0, -g.q - 1.0), V(x - 1.0, y0 - 9.0, -g.q - 1.0), V(x - 1.0, y0 - 9.0, -g.q + 1.0), V(x - 1.0, y0, zb - 3.0)]
+    adds.append(Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(2.0, 0, 0)))
+    cuts = [cyl(p["M25InsertHole"] / 2.0, zb - p["M25InsertDepth"], zb + 1.0, x, y) for y in (y0, y1)]
+    return adds, cuts
+
+
 def mic_features(g):
     """Snap-in collar for the round microphone board on the +X wall, solder side to the wall."""
     p = g.p
@@ -599,9 +626,25 @@ def dummies(g):
         box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps, z0 + 1.0))
     d["GY521Wires"] = box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps - wb, z0 - ps)
     d["Battery"] = cell(g)
-    # Room for two small boards over the speaker, one above the other: charger and 3.3 V buck-boost.
-    d["ChargerReserve"] = box(-6.2, 12.8, -30.0, 6.0, -20.5, -13.5)
-    d["BuckBoostReserve"] = box(-6.2, 12.8, -30.0, 6.0, -12.5, -5.5)
+    # Charger and buck-boost board, component side up: battery plug towards the cell, header (if fitted) down.
+    x, y, zb = p["PwrX"], p["AmpY"], p["PwrBottomZ"] + 0.02
+    zt = zb + p["PwrThickness"]
+    pwr = cyl(p["PwrDiameter"] / 2.0, zb, zt, x, y)
+    for s in (-1, 1):
+        pwr = pwr.cut(cyl(1.5, zb - 1, zt + 1, x, y + s * p["PwrHolePitch"] / 2.0))
+
+    def turned(shape, angle, px, py):
+        shape.rotate(V(0, 0, 0), V(0, 0, 1), angle)
+        shape.translate(V(x + px, y + py, 0))
+        return shape
+    # Micro-USB (not used in the cube) and the 1.25 mm battery connector, both over the rim.
+    pwr = pwr.fuse(turned(box(-2.5, 3.3, -4.0, 4.0, zt, zt + 2.8), -30, 11.55, -6.67))
+    pwr = pwr.fuse(turned(box(-2.6, 3.0, -2.1, 2.1, zt, zt + 3.5), 210, -10.6, -6.1))
+    pwr = pwr.fuse(box(x - 5.0, x + 11.5, y - 9.5, y + 10.0, zt, zt + 1.5))
+    pwr = pwr.fuse(box(x - 8.3, x - 5.7, y - 6.4, y + 6.4, zb - p["PwrHeader"], zb))
+    pwr = pwr.fuse(box(x - 3.2, x + 11.5, y - 6.0, y + 6.0, zb - 1.8, zb))
+    d["PowerBoard"] = pwr
+    d["PowerWires"] = turned(box(3.05, 9.0, -2.1, 2.1, zt + 0.2, zt + 3.5), 210, -10.6, -6.1)
     # MAX98357A: terminal down at the speaker end, 7-pin socket up at the wall end.
     hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpX0"], p["AmpX0"] + p["AmpLength"]
     zb = p["AmpBottomZ"] + 0.02

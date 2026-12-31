@@ -62,8 +62,25 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   Ø21.5 × 37 mm with tape and tabs), lies along Y beside the speaker, on the left with the USB-C towards
   you and the display up. Two soft clips on the floor reach 25° past its middle and hold it; about 6 mm stay
   free up to the board.
-- **Power.** A charger board and a separate 3.3 V buck-boost board are planned over the speaker, one above
-  the other: 36 × 19 × 7 mm is kept free for each. The boards are not chosen yet, so there are no mounts.
+- **Power.** One round board, PCB_LED_G031J (Ø30 mm, two Ø3 holes 25.4 mm apart), carries the charger
+  (MCP73812) and the 3.3 V buck-boost (RT6150B, up to 800 mA). It lies over the amplifier on two posts with
+  M2.5 inserts, component side up, battery connector towards the cell. The posts stay outside the speaker
+  collar and the amplifier brackets, so both still come out once the board is unscrewed. There is room for
+  its programming header underneath. Its micro-USB is not used and has no opening: the cube charges through
+  the USB-C of the Kvadrat board.
+- **Power wiring.**
+
+  | From | To |
+  |---|---|
+  | Kvadrat +5V (plus side of C6 or C7) | pad `+5V` |
+  | pad `GND` | Kvadrat J2.4 |
+  | pad `+3V3` | Kvadrat J2.1, with U4 (AMS1117) removed |
+  | cell, through a protection board | XP1: `+Vbat`, `GND` |
+  | amplifier VIN | `+Vbat` at XP1, not the 3.3 V output |
+
+  The board has no over-discharge protection: the converter runs down to about 1.6 V. An unprotected cell
+  needs a 1S protection board. R8 = 6.2 kΩ sets a charge current of about 160 mA (1000 V / R8), and the
+  cube is fed from the battery side, so it may use that much itself while it charges; 3.3 kΩ gives about 300 mA.
 - **Joint.** The halves meet at the board's top surface with a 3 mm lap inside the 2.8 mm wall. Four
   M3 × 12 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
   half: two beyond the antenna edge, two in the 3.2 mm gaps beside the board near the USB side. At
@@ -104,7 +121,7 @@ it shows whether the clearances suit the printer.
 ## Hardware
 
 - 4 × M3 × 12 socket head screws (head Ø5.5) and 4 × M3 heat-set inserts (3 mm long, Ø4.2) for the halves.
-- 6 × M2.5 × 5 socket head screws and 6 × M2.5 heat-set inserts (3 mm long, Ø3.5): four for the display retainer, two for the button board.
+- 8 × M2.5 × 5 socket head screws and 8 × M2.5 heat-set inserts (3 mm long, Ø3.5): four for the display retainer, two for the button board, two for the power board.
 - Insert holes are Ø4.0 × 8 (M3) and Ø3.3 × 4 (M2.5): the same inserts and the same M3 hole as in
   the `xiao-wio-18650-tube-case` boxes. For other inserts change `M3InsertHole`, `M3InsertDepth`,
   `M25InsertHole` and `M25InsertDepth` in the `Parameters` sheet and rebuild.
@@ -112,11 +129,12 @@ it shows whether the clearances suit the printer.
 
 ## Assembly
 
-1. Melt all ten inserts into the front half, flush with the plastic.
+1. Melt ten inserts into the front half and two into the posts of the back half, flush with the plastic.
 2. Glue the small speaker into its insert, diaphragm down over the window, a bead of hot glue around it.
    Push the insert (or the round speaker) into the collar until the lip snaps over it, wires through the
    notch towards the +X face. Screw them into the amplifier terminal, click the amplifier into its brackets
-   and press the cell into its clips.
+   and press the cell into its clips. Then screw the power board onto its two posts, components up: it
+   covers the amplifier and part of the speaker, so it goes in last.
 3. Put the display into its pocket, tail towards the USB side, fold the FPC through the retainer slot
    and screw the retainer on.
 4. Drop the button cap into its hole from inside and screw the button board on, switches outwards.
@@ -148,7 +166,8 @@ the front half lifting off, and the four M3 screws clearing the board. It is not
 - Check which side of the microphone board has the sound port: the mount puts the soldered side at the hole.
 - The GY-521 is held by its rails only; a drop of glue may be needed.
 - The button cap rattles about 0.3 mm when not pressed; a softer feel needs a test print.
-- Choose the charger and the 3.3 V buck-boost boards, then give them mounts.
+- Measure the power board: thickness 1.6 mm (`PwrThickness`) is assumed, the height of its connectors is typical.
+- Decide on cell protection and on R8 (see Power wiring).
 - Measure the cell (`CellDiameter`, `CellLength`).
 - How well heat-set inserts hold in eTPU is untested: try one in a test piece first.
 - The two M3 screws at the antenna edge sit about 6 mm beside the ESP32 antenna keep-out; nylon screws are the safe choice.

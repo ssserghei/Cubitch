@@ -25,6 +25,7 @@ STYLE = {
     "Battery": ((0.30, 0.65, 0.35), 0),
     "Speaker": ((0.25, 0.25, 0.28), 0),
     "Amp": ((0.80, 0.30, 0.30), 0),
+    "PowerBoard": ((0.13, 0.30, 0.55), 0),
     "Mic": ((0.30, 0.70, 0.70), 0),
     "SpeakerInsert": ((0.95, 0.85, 0.30), 0),
     "DisplayPlug": ((0.15, 0.15, 0.17), 0),
@@ -101,7 +102,7 @@ with open(LOG, "w", encoding="utf-8") as log:
         snap(view, "back_with_board.png")
 
         # Back half without the board: speaker, battery and the amplifier in its brackets.
-        show_only(doc, ("CubeBack", "Speaker", "SpeakerInsert", "Battery", "Amp"))
+        show_only(doc, ("CubeBack", "Speaker", "SpeakerInsert", "Battery", "Amp", "PowerBoard"))
         look(view, (0.55, 0.45, -1.0))
         snap(view, "back_modules.png")
 
@@ -128,7 +129,7 @@ with open(LOG, "w", encoding="utf-8") as log:
         for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecSidescrew", 34.9), ("SecButton", -5.3)):
             half = Part.makeBox(200, 200, 200, V(x, -100, -100))
             for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "GY521",
-                      "Battery", "Speaker", "SpeakerInsert", "Amp", "Mic", "DisplayPlug", "ButtonCap", "ButtonBoard"):
+                      "Battery", "Speaker", "SpeakerInsert", "Amp", "PowerBoard", "Mic", "DisplayPlug", "ButtonCap", "ButtonBoard"):
                 o = doc.addObject("Part::Feature", label + n)
                 o.Shape = get(n).Shape.common(half)
                 o.ViewObject.ShapeColor = STYLE[n][0]
