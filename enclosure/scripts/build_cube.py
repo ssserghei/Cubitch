@@ -57,8 +57,17 @@ DEFAULTS = [
     ("M3InsertHole", 4.0), ("M3InsertDepth", 8.0),
     ("FfcRecessWidth", 17.0), ("FfcRecessDepth", 1.0), ("FfcRecessHeight", 12.0),
     ("GY-521 (MPU6050) - measure yours", None),
-    ("GyLength", 21.2), ("GyWidth", 16.4), ("GyThickness", 1.6), ("GyClearance", 0.3),
-    ("GyCenterY", -9.0), ("GyBottomAboveBoard", 4.0), ("GyBackGap", 2.0),
+    ("GyHeaderEdge", 21.2), ("GyDepth", 16.4), ("GyThickness", 1.6), ("GyClearance", 0.3),
+    ("GyCenterY", -8.0), ("GyBottomAboveBoard", 14.5), ("GyBackGap", 2.0), ("GyRailStart", 2.0),
+    ("Plug-in wiring, sizes read from a photo - measure yours", None),
+    ("PinSocket", 8.5), ("PinSocketThickness", 2.54), ("PinSpacer", 2.5), ("WireBend", 4.5), ("PinStub", 2.0),
+    ("DisplayPlugLength", 31.5), ("DisplayPlugWidth", 26.0), ("DisplayPlugThickness", 5.2),
+    ("MAX98357A with a screw terminal, beside the battery", None),
+    ("AmpWidth", 17.8), ("AmpLength", 19.4), ("AmpThickness", 1.6), ("AmpClearance", 0.2), ("AmpY0", 16.4),
+    ("AmpBottomZ", -24.5), ("AmpTerminal", 10.0), ("AmpTerminalWidth", 8.0), ("AmpTerminalDepth", 8.0),
+    ("INMP441 round board, +X face", None),
+    ("MicDiameter", 14.0), ("MicThickness", 1.2), ("MicClearance", 0.2), ("MicY", 0.0), ("MicZ", 19.0),
+    ("MicSeat", 2.4), ("MicHole", 3.0), ("MicLip", 0.4),
     ("Speaker FUET FS28DS0820-H9.4-R01 (LCSC C5156351), back face, under the battery", None),
     ("SpkDiameter", 28.0), ("SpkFlange", 2.0), ("SpkDepth", 9.4), ("SpkSurround", 1.6),
     ("SpkSurroundDiameter", 25.6), ("SpkBasketDiameter", 26.2), ("SpkMagnetDiameter", 21.5), ("SpkMagnetHeight", 2.8),
@@ -67,7 +76,7 @@ DEFAULTS = [
     ("SpkHole", 3.0), ("SpkHolePitch", 4.2), ("SpkGrilleRadius", 11.5),
     ("SpkGrooveWidth", 4.4), ("SpkGroovePitch", 6.0), ("SpkGrooveDepth", 1.6),
     ("Battery LiPo 103450 (assumed)", None),
-    ("BatLength", 50.0), ("BatWidth", 34.0), ("BatHeight", 10.0), ("BatY", -2.0), ("BatGap", 1.0), ("BatClearance", 0.4),
+    ("BatLength", 50.0), ("BatWidth", 34.0), ("BatHeight", 10.0), ("BatY", -4.0), ("BatGap", 1.0), ("BatClearance", 0.4),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
     ("BtnBoardLength", 30.0), ("BtnBoardWidth", 10.0), ("BtnBoardThickness", 1.6), ("BtnSpacing", 10.0),
     ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 25.0), ("BtnStandoff", 5.6),
@@ -258,9 +267,9 @@ def back_features(g, back):
         # The front boss takes the full wall here, so the inner lap is interrupted.
         w = p["SideBossWidth"] / 2.0 + p["LapClearance"]
         cuts.append(box(math.copysign(g.a, x), math.copysign(g.q - 1.0, x), y - w, y + w, zs, zs + p["LapHeight"] + 1))
-    s_adds, s_cuts = speaker_features(g)
-    adds += s_adds
-    cuts += s_cuts
+    for extra in (speaker_features(g), amp_features(g)):
+        adds += extra[0]
+        cuts += extra[1]
     for f in adds:
         back = back.fuse(f.common(g.outer))
     for f in cuts:
@@ -286,15 +295,17 @@ def front_features(g, front):
     tab("-X", g.ky(8.0), 8.0, gx + press)
     tab("+X", g.ky(5.0), 2.6, gx + press)
     tab("-Y", g.kx(65.0), 8.0, gy + press)
-    # GY-521 rails on the -X wall: the module stands parallel to the -X face, slides in from the split.
-    gl, gw, gt, gc = p["GyLength"], p["GyWidth"], p["GyThickness"], p["GyClearance"]
+    # GY-521 rails on the -X wall: the module stands parallel to the -X face and slides in from the split,
+    # header edge last. The rails start above the header, so its socket hangs free towards the board.
+    gl, gw, gt, gc = p["GyDepth"], p["GyHeaderEdge"], p["GyThickness"], p["GyClearance"]
     yc = p["GyCenterY"]
     z0 = zs + p["GyBottomAboveBoard"]
     z_top = z0 + gl + gc
     n0 = p["GyBackGap"]
     n1 = n0 + gt + gc
     depth = n1 + 1.5
-    rail = [(-1.5, z0), (depth, z0), (depth, z_top + 2.0), (-1.5, z_top + 2.0 + depth + 1.5)]
+    zr = z0 + p["GyRailStart"]
+    rail = [(-1.5, zr), (depth, zr), (depth, z_top + 2.0), (-1.5, z_top + 2.0 + depth + 1.5)]
     half_in = gw / 2.0 - 1.0
     half_out = gw / 2.0 + gc / 2.0 + 2.5
     adds.append(g.wall_prism("-X", rail, yc - half_out, yc - half_in))
@@ -331,9 +342,9 @@ def front_features(g, front):
         adds.append(cyl(p["RetainerPadDiameter"] / 2.0, g.q - p["RetainerPadHeight"], g.q + 0.5, x, y))
         cuts.append(cyl(p["M25InsertHole"] / 2.0, g.q - p["RetainerPadHeight"] - 1,
                         g.q - p["RetainerPadHeight"] + p["M25InsertDepth"], x, y))
-    b_adds, b_cuts = button_features(g)
-    adds += b_adds
-    cuts += b_cuts
+    for extra in (button_features(g), mic_features(g)):
+        adds += extra[0]
+        cuts += extra[1]
     for f in adds:
         front = front.fuse(f.common(g.outer))
     for f in cuts:
@@ -362,9 +373,9 @@ def speaker_features(g):
     adds = [disc(pocket + 2 * p["SpkCollarWall"], -1.0, tip)]
     cuts = [disc(p["SpkSeatDiameter"], 0.0, seat + 0.1), disc(pocket, seat, groove),
             disc(p["SpkLipDiameter"], groove - 0.1, tip + 1.0), disc(p["SpkLipDiameter"], tip - 0.8, tip + 0.01, pocket + 0.4)]
-    # Solder tags and wires leave towards the USB side.
+    # Solder tags and wires leave towards the amplifier.
     h = p["SpkNotch"] / 2.0
-    cuts.append(box(-h, h, -11.0, -20.0, -g.q + seat, -g.q + tip + 1.0))
+    cuts.append(box(-h, h, 11.0, 20.0, -g.q + seat, -g.q + tip + 1.0))
     w, rg = p["SpkGrooveWidth"] / 2.0, p["SpkGrilleRadius"]
     for k in (-1.5, -0.5, 0.5, 1.5):
         y = k * p["SpkGroovePitch"]
@@ -387,6 +398,62 @@ def speaker_features(g):
 def battery_z(g):
     p = g.p
     return -g.q + p["SpkSeat"] + p["SpkDepth"] + p["BatGap"]
+
+
+def amp_features(g):
+    """Two side brackets for the amplifier between the battery and the +Y wall.
+
+    The board lies flat, screw terminal down and towards the speaker, pin socket up. It rests on side
+    ledges and clicks under two small lips.
+    """
+    p = g.p
+    c, zb = p["AmpClearance"], p["AmpBottomZ"]
+    hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpY0"], p["AmpY0"] + p["AmpLength"]
+    zt = zb + p["AmpThickness"]
+    ym = (y0 + y1) / 2.0
+    adds, cuts = [], []
+    for s in (-1, 1):
+        # Open towards the +Y wall; the pins at that end keep clear of the ledge.
+        b = box(s * (hw - 1.5), s * (hw + c + 2.0), y0 - c - 2.0, y1 - 5.0, -g.q - 1.0, zt + 3.0)
+        b = b.cut(box(-hw - c, hw + c, y0 - c, y1 + 5.0, zb, zt + 10.0))
+        prof = [(s * (hw + c + 0.1), zt + 0.2), (s * (hw - 0.5), zt + 0.8), (s * (hw - 0.5), zt + 1.2), (s * (hw + c + 0.1), zt + 2.4)]
+        pts = [V(x, ym - 3.0, z) for x, z in prof]
+        b = b.fuse(Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(0, 6.0, 0)))
+        adds.append(b)
+    return adds, cuts
+
+
+def mic_features(g):
+    """Snap-in collar for the round microphone board on the +X wall, solder side to the wall."""
+    p = g.p
+    yc, zc, seat = p["MicY"], p["MicZ"], p["MicSeat"]
+
+    def disc(d, n0, n1, d1=None):
+        base, axis = V(g.q - n0, yc, zc), V(-1, 0, 0)
+        if d1 is None:
+            return Part.makeCylinder(d / 2.0, n1 - n0, base, axis)
+        return Part.makeCone(d / 2.0, d1 / 2.0, n1 - n0, base, axis)
+
+    pocket = p["MicDiameter"] + 2 * p["MicClearance"]
+    lip = p["MicDiameter"] - 2 * p["MicLip"]
+    groove = seat + p["MicThickness"] + 0.2
+    tip = groove + 1.6
+    outer = pocket + 4.0
+    collar = disc(outer, -1.0, tip)
+    # The front half prints display face down: a 45 deg gusset carries the collar.
+    end = Part.Face(Part.Wire(Part.makeCircle(outer / 2.0, V(g.q - tip, yc, zc), V(1, 0, 0))))
+    collar = collar.fuse(end.extrude(V(tip + 1.0, 0, tip + 1.0)))
+    collar = collar.common(rounded_cube(g.a - 1.0, g.rs - 1.0))
+    for c in (disc(pocket, 0.0, groove), disc(lip, groove - 0.1, tip + 30.0),
+              disc(lip, tip - 0.8, tip + 0.01, pocket),
+              # The square pin sockets reach past the round board.
+              box(0, g.q - seat - 0.5, yc - 7.0, yc + 7.0, zc - 4.3, zc + 4.3)):
+        collar = collar.cut(c)
+    # The board rests on two arcs of its rim: the pin rows need room for their solder.
+    ring = disc(pocket + 1.0, -1.0, seat).cut(disc(p["MicDiameter"] - 3.0, -2.0, seat + 1.0))
+    collar = collar.fuse(ring.cut(box(0, 2 * g.a, yc - 20, yc + 20, zc - 4.0, zc + 4.0)))
+    hole = Part.makeCylinder(p["MicHole"] / 2.0, g.t + 2.0, V(g.q - 0.5, yc, zc), V(1, 0, 0))
+    return [collar], [hole]
 
 
 def speaker_dummy(g):
@@ -465,14 +532,43 @@ def dummies(g):
     n0 = p["GyBackGap"] + p["GyClearance"] / 2.0
     z0 = g.zs + p["GyBottomAboveBoard"] + 0.1
     yc = p["GyCenterY"]
-    d["GY521"] = box(-g.q + n0, -g.q + n0 + p["GyThickness"], yc - p["GyWidth"] / 2.0, yc + p["GyWidth"] / 2.0,
-                     z0, z0 + p["GyLength"]).fuse(
-        box(-g.q + n0 + p["GyThickness"], -g.q + n0 + p["GyThickness"] + 2.5, yc - 5, yc + 5, z0 + 6, z0 + 12))
-    # Reserves for parts that come later.
+    ps, pt, wb = p["PinSocket"], p["PinSocketThickness"], p["WireBend"]
+    hy = p["GyHeaderEdge"] / 2.0
+    n1 = n0 + p["GyThickness"]
+    d["GY521"] = box(-g.q + n0, -g.q + n1, yc - hy, yc + hy, z0, z0 + p["GyDepth"]).fuse(
+        box(-g.q + n1, -g.q + n1 + 1.2, yc - 8, yc + 8, z0 + 4, z0 + p["GyDepth"] - 2)).fuse(
+        box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps, z0 + 1.0))
+    d["GY521Wires"] = box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps - wb, z0 - ps)
+    # Battery reserve.
     lx, ly, z = p["BatLength"] / 2.0, p["BatWidth"] / 2.0, battery_z(g) + 0.02
     d["BatteryReserve"] = box(-lx, lx, p["BatY"] - ly, p["BatY"] + ly, z, z + p["BatHeight"])
-    d["AmpReserve"] = box(-9.5, 9.5, g.q - 5.0, g.q - 1.0, 4.0, 22.0)               # MAX98357A breakout
-    d["MicReserve"] = Part.makeCylinder(7.0, 3.0, V(g.q - 0.5, 24.0, 12.8), V(-1, 0, 0))  # INMP441 board
+    # MAX98357A: terminal down at the speaker end, 7-pin socket up at the wall end.
+    hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpY0"], p["AmpY0"] + p["AmpLength"]
+    zb = p["AmpBottomZ"] + 0.02
+    zt = zb + p["AmpThickness"]
+    tw = p["AmpTerminalWidth"] / 2.0
+    d["Amp"] = box(-hw, hw, y0, y1, zb, zt).fuse(
+        box(-tw, tw, y0, y0 + p["AmpTerminalDepth"], zb - p["AmpTerminal"], zb)).fuse(
+        box(-8.6, 8.6, y1 - 3.0, y1 - 0.5, zb - p["PinStub"], zb)).fuse(
+        box(-8.89, 8.89, y1 - 3.0, y1 - 3.0 + pt, zt, zt + p["PinSpacer"] + ps))
+    top = zt + p["PinSpacer"] + ps
+    d["AmpWires"] = box(-8.89, 8.89, y1 - 3.0, y1 - 3.0 + pt, top, top + wb)
+    # INMP441: two 3-pin sockets towards the middle of the cube.
+    yc, zc = p["MicY"], p["MicZ"]
+    x = g.q - p["MicSeat"] - 0.02
+    x1 = x - p["MicThickness"]
+    mic = Part.makeCylinder(p["MicDiameter"] / 2.0, p["MicThickness"], V(x, yc, zc), V(-1, 0, 0))
+    wires = None
+    for s in (-1, 1):
+        ya, yb = yc + s * 3.8, yc + s * 6.35
+        mic = mic.fuse(box(x, x + p["PinStub"], yc + s * 4.4, yc + s * 5.8, zc - 3.4, zc + 3.4))
+        mic = mic.fuse(box(x1, x1 - p["PinSpacer"] - ps, ya, yb, zc - 3.81, zc + 3.81))
+        w = box(x1 - p["PinSpacer"] - ps, x1 - p["PinSpacer"] - ps - wb, ya, yb, zc - 3.81, zc + 3.81)
+        wires = w if wires is None else wires.fuse(w)
+    d["Mic"], d["MicWires"] = mic, wires
+    # Pin connector of the display cable, lying above the ESP32, clear of its antenna.
+    l, w = p["DisplayPlugLength"] / 2.0, p["DisplayPlugWidth"]
+    d["DisplayPlug"] = box(-l, l, -21.0, -21.0 + w, 9.0, 9.0 + p["DisplayPlugThickness"])
     return d
 
 

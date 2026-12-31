@@ -22,6 +22,7 @@ built by script. Status: first model, checked against envelope dummies only. **N
 <p>
   <img src="renders/speaker_grille.png" width="32%" alt="Sound holes and grooves on the back face">
   <img src="renders/section_speaker.png" width="32%" alt="Section through the speaker">
+  <img src="renders/back_modules.png" width="32%" alt="Speaker, battery and amplifier in the back half">
 </p>
 
 ## Layout
@@ -38,8 +39,15 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
 - **Front half (`CubeFront`)**: display window Ø33.4 with a 45° outer chamfer, pocket for the glass
   (Ø35.6 × 1.5) and its FPC tail towards the USB side. Four tabs press the board onto the ledges.
   **GY-521** slides into rails on the inside of the -X face, parallel to it, so the MPU6050 axes match
-  the cube faces. Reserves for the MAX98357A and the INMP441 are drawn as dummies;
-  they have no openings or mounts yet.
+  the cube faces; its header edge points at the board and the plugged-in socket hangs free.
+- **Microphone (INMP441, round Ø14)** snaps into a collar on the inside of the +X face behind a Ø3 hole,
+  soldered pin ends towards the wall, sockets towards the middle.
+- **Amplifier (MAX98357A with a screw terminal)** clicks into two brackets in the back half, between the
+  battery and the +Y face: terminal down and towards the speaker, pin socket up.
+- **Plug-in wiring.** Every module keeps its pin socket (8.5 mm) and 4.5 mm for the wires behind it. The
+  12-pin connector of the display cable (31.5 × 26 × 5.2 mm with its heat-shrink) lies flat above the
+  ESP32, clear of the antenna; it has no mount, fix it with foam tape. Module, socket and terminal sizes are
+  typical ones compared with a photo of the wired modules, not measured.
 - **Speaker FUET FS28DS0820-H9.4-R01** (LCSC C5156351, 8 Ω 2 W, Ø28 × 11 mm) snaps into a collar in
   the middle of the back face, under the battery, cone outwards. The cube stands on a side with the
   display towards the user, so the sound leaves at the rear. The flange rests on a seat, the surround
@@ -78,7 +86,7 @@ checked that each mesh is a closed solid. Not sliced yet.
 | `cubitch_display_retainer.stl` | flat | none |
 | `cubitch_button_cap.stl` | flange down | none |
 
-About 100 cm³ of plastic in total, so roughly 110–120 g with solid walls. Print the retainer first:
+About 102 cm³ of plastic in total, so roughly 110–120 g with solid walls. Print the retainer first:
 it shows whether the clearances suit the printer.
 
 ## Hardware
@@ -95,11 +103,13 @@ it shows whether the clearances suit the printer.
 
 1. Melt all ten inserts into the front half, flush with the plastic.
 2. Solder wires to the speaker and push it into its collar in the back half until the lip snaps over
-   the flange, wires through the notch towards the USB side. Put the battery on its four posts.
+   the flange, wires through the notch towards the +Y face. Screw them into the
+   amplifier terminal, click the amplifier into its brackets and put the battery on its four posts.
 3. Put the display into its pocket, tail towards the USB side, fold the FPC through the retainer slot
    and screw the retainer on.
 4. Drop the button cap into its hole from inside and screw the button board on, switches outwards.
-5. Slide the GY-521 into its rails, header edge towards the open end, and wire it to J2.
+5. Snap the microphone into its collar. Plug the socket onto the GY-521 and slide it into its rails,
+   socket towards the open end.
 6. Lay the board into the back half, USB-C into its opening first.
 7. Put the front half on and fit the four screws from the back.
 
@@ -121,9 +131,11 @@ the front half lifting off, and the four M3 screws clearing the board. It is not
 
 ## Open
 
-- Measure the GY-521 (`GyLength`, `GyWidth`): 21.2 × 16.4 mm is assumed. It is held by its rails
-  only; a drop of glue may be needed.
+- Measure the modules: GY-521 (`GyHeaderEdge`, `GyDepth`: 21.2 × 16.4 mm assumed), amplifier (`AmpWidth`,
+  `AmpLength`: 17.8 × 19.4), its terminal (`AmpTerminal`: 10 mm tall), microphone (`MicDiameter`: 14).
+- Check which side of the microphone board has the sound port: the mount puts the soldered side at the hole.
+- The GY-521 is held by its rails only; a drop of glue may be needed.
 - The button cap rattles about 0.3 mm when not pressed; a softer feel needs a test print.
-- Opening for the microphone, mounts for the amplifier and mic, and something to hold the battery down.
+- Something to hold the battery down.
 - How well heat-set inserts hold in eTPU is untested: try one in a test piece first.
 - The two M3 screws at the antenna edge sit about 6 mm beside the ESP32 antenna keep-out; nylon screws are the safe choice.
