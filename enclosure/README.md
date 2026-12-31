@@ -62,8 +62,8 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   Ø21.5 × 37 mm with tape and tabs), lies along Y beside the speaker, on the left with the USB-C towards
   you and the display up. Two soft clips on the floor reach 25° past its middle and hold it; about 6 mm stay
   free up to the board.
-- **Charging.** Kvadrat runs from 5 V (AMS1117-3.3) and has no charger. A place of 36 × 19 × 10 mm over the
-  speaker is kept free for a module with charging, cell protection and a 5 V boost; it has no mount.
+- **Power.** A charger board and a separate 3.3 V buck-boost board are planned over the speaker, one above
+  the other: 36 × 19 × 7 mm is kept free for each. The boards are not chosen yet, so there are no mounts.
 - **Joint.** The halves meet at the board's top surface with a 3 mm lap inside the 2.8 mm wall. Four
   M3 × 12 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
   half: two beyond the antenna edge, two in the 3.2 mm gaps beside the board near the USB side. At
@@ -148,7 +148,7 @@ the front half lifting off, and the four M3 screws clearing the board. It is not
 - Check which side of the microphone board has the sound port: the mount puts the soldered side at the hole.
 - The GY-521 is held by its rails only; a drop of glue may be needed.
 - The button cap rattles about 0.3 mm when not pressed; a softer feel needs a test print.
-- Choose the charger and 5 V boost module, then give it a mount and wire it to the USB-C.
+- Choose the charger and the 3.3 V buck-boost boards, then give them mounts.
 - Measure the cell (`CellDiameter`, `CellLength`).
 - How well heat-set inserts hold in eTPU is untested: try one in a test piece first.
 - The two M3 screws at the antenna edge sit about 6 mm beside the ESP32 antenna keep-out; nylon screws are the safe choice.

@@ -26,7 +26,7 @@ SCREWS = [(s * P["ScrewX"], P["ScrewY"]) for s in (-1, 1)] + [(s * P["SideScrewX
 App.closeDocument(doc.Name)
 
 printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap", "SpeakerInsert"]
-dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "Battery", "PowerReserve", "Speaker", "Amp", "AmpWires",
+dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "Battery", "ChargerReserve", "BuckBoostReserve", "Speaker", "Amp", "AmpWires",
          "Mic", "MicWires", "GY521Wires", "DisplayPlug", "ButtonBoard"]
 report = {}
 for name in printed:
@@ -101,7 +101,7 @@ for head, shank in small:
         assert shank.common(S[f]).Volume < TOL, ("M2.5 shank", f)
 report["small_screw_head_gap"] = round(min(h.distToShape(S["CubeFront"])[0] for h, _ in small), 2)
 # The insert with the small speaker and the round speaker use the same collar: each snaps in past the lip.
-for n in ("CubeBack", "Battery", "PowerReserve", "Amp", "Board", "BoardParts"):
+for n in ("CubeBack", "Battery", "ChargerReserve", "BuckBoostReserve", "Amp", "Board", "BoardParts"):
     assert S["SpeakerRound"].common(S[n]).Volume < TOL, ("round speaker", n)
 for n in ("SpeakerInsert", "SpeakerRound"):
     m, worst = S[n].copy(), 0.0

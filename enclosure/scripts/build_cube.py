@@ -599,8 +599,9 @@ def dummies(g):
         box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps, z0 + 1.0))
     d["GY521Wires"] = box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps - wb, z0 - ps)
     d["Battery"] = cell(g)
-    # Kvadrat runs from 5 V and has no charger: room for a charger and 5 V boost module over the speaker.
-    d["PowerReserve"] = box(-6.2, 12.8, -30.0, 6.0, -18.0, -8.0)
+    # Room for two small boards over the speaker, one above the other: charger and 3.3 V buck-boost.
+    d["ChargerReserve"] = box(-6.2, 12.8, -30.0, 6.0, -20.5, -13.5)
+    d["BuckBoostReserve"] = box(-6.2, 12.8, -30.0, 6.0, -12.5, -5.5)
     # MAX98357A: terminal down at the speaker end, 7-pin socket up at the wall end.
     hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpX0"], p["AmpX0"] + p["AmpLength"]
     zb = p["AmpBottomZ"] + 0.02
