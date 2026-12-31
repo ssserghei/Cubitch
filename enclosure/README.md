@@ -122,6 +122,7 @@ checked that each mesh is a closed solid. Not sliced yet.
 | `cubitch_display_retainer.stl` | flat | none |
 | `cubitch_button_cap.stl` | flange down | none |
 | `cubitch_speaker_insert.stl` | flat, only for the small speaker | none |
+| `cubitch_test_piece.stl` | flat, print first: switch seat and two insert posts | none |
 
 About 102 cm³ of plastic in total, so roughly 110–120 g with solid walls. Print the retainer first:
 it shows whether the clearances suit the printer.
