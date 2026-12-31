@@ -47,9 +47,9 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   USB-C). The sphere zones never touch the table, so the cube can lie on any face without pressing
   anything. The user button (IO38) is under a printed cap (Ø7, flush with the surface, flange
   inside). Reset is under a Ø1.6 pin hole, pressed with a paper clip. The board hangs on two
-  standoffs 25 mm apart (two M2 × 5 screws from inside, into M2 inserts); the switches face outwards.
-- **Display retainer:** a ring that presses the display into its pocket, held by four M2 × 5
-  screws into M2 inserts in pads on the front wall.
+  standoffs 25 mm apart (two M2.5 × 5 screws from inside, into M2.5 inserts); the switches face outwards.
+- **Display retainer:** a ring that presses the display into its pocket, held by four M2.5 × 5
+  screws into M2.5 inserts in pads on the front wall.
 
 ## Print
 
@@ -70,12 +70,13 @@ it shows whether the clearances suit the printer.
 
 ## Hardware
 
-- 4 × M3 × 12 socket head screws (head Ø5.5) and 4 × M3 heat-set inserts, up to 5.7 mm long, for the halves.
-- 6 × M2 × 5 screws and 6 × M2 × 3 heat-set inserts: four for the display retainer, two for the button board.
-- Insert holes are Ø4.0 × 8 (M3) and Ø3.2 × 4 (M2). For other inserts change `M3InsertHole`, `M3InsertDepth`,
-  `M2InsertHole` and `M2InsertDepth` in the `Parameters` sheet and rebuild.
+- 4 × M3 × 12 socket head screws (head Ø5.5) and 4 × M3 heat-set inserts (3 mm long, Ø4.2) for the halves.
+- 6 × M2.5 × 5 socket head screws and 6 × M2.5 heat-set inserts (3 mm long, Ø3.5): four for the display retainer, two for the button board.
+- Insert holes are Ø4.0 × 8 (M3) and Ø3.3 × 4 (M2.5): the same inserts and the same M3 hole as in
+  the `xiao-wio-18650-tube-case` boxes. For other inserts change `M3InsertHole`, `M3InsertDepth`,
+  `M25InsertHole` and `M25InsertDepth` in the `Parameters` sheet and rebuild.
 - Button board: perfboard 30 × 10 mm, two tact switches 6 × 6 × 5 mm (actuator 5 mm above the
-  board), centres 10 mm apart, M2 holes 25 mm apart on the board's centre line.
+  board), centres 10 mm apart, M2.5 holes (Ø2.7) 25 mm apart on the board's centre line.
 
 ## Assembly
 

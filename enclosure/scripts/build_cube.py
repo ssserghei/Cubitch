@@ -13,7 +13,7 @@ Parts (the halves are printed in soft eTPU, 0.4 nozzle, 0.2 layers; the ring in 
   from behind: two beyond the antenna edge, two in the gaps beside the board near the USB side.
 - CubeFront: front half with the display window. Tabs press the board onto the ledges, rails
   hold the GY-521 parallel to the -X face, four bosses carry M3 threaded inserts.
-- DisplayRetainer: ring that holds the round display in its pocket, four M2 screws into inserts.
+- DisplayRetainer: ring that holds the round display in its pocket, four M2.5 screws into inserts.
 
 Creates enclosure/cad/cubitch_cube.FCStd on the first run. Later runs read the `Parameters`
 sheet in that document and rebuild every shape.
@@ -48,11 +48,12 @@ DEFAULTS = [
     ("DisplayWindow", 33.4), ("DisplaySkin", 1.2), ("DisplayTailWidth", 14.0), ("DisplayTailLength", 4.0),
     ("RetainerDiameter", 50.0), ("RetainerHole", 30.0), ("RetainerThickness", 3.6),
     ("RetainerPadRadius", 21.5), ("RetainerPadDiameter", 7.0), ("RetainerPadHeight", 2.0),
-    ("M2InsertHole", 3.2), ("M2InsertDepth", 4.0), ("M2Clearance", 2.3),
+    ("M25InsertHole", 3.3), ("M25InsertDepth", 4.0), ("M25Clearance", 2.9),
     ("Joint", None),
     ("ScrewX", 20.0), ("ScrewY", 24.0), ("ScrewPostDiameter", 10.0), ("ScrewHeadHole", 6.2),
     ("ScrewClearance", 3.4), ("ScrewPostEngage", 5.0), ("SideScrewX", 34.9), ("SideScrewY", -25.0),
     ("SideBossWidth", 9.5), ("SideBossReach", 5.2), ("SideBossHeight", 9.0),
+    # Inserts on hand (thread x length x outside diameter): M3 x 3 x 4.2, M2.5 x 3 x 3.5.
     ("M3InsertHole", 4.0), ("M3InsertDepth", 8.0),
     ("FfcRecessWidth", 17.0), ("FfcRecessDepth", 1.0), ("FfcRecessHeight", 12.0),
     ("GY-521 (MPU6050) - measure yours", None),
@@ -317,8 +318,8 @@ def front_features(g, front):
         x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
         y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
         adds.append(cyl(p["RetainerPadDiameter"] / 2.0, g.q - p["RetainerPadHeight"], g.q + 0.5, x, y))
-        cuts.append(cyl(p["M2InsertHole"] / 2.0, g.q - p["RetainerPadHeight"] - 1,
-                        g.q - p["RetainerPadHeight"] + p["M2InsertDepth"], x, y))
+        cuts.append(cyl(p["M25InsertHole"] / 2.0, g.q - p["RetainerPadHeight"] - 1,
+                        g.q - p["RetainerPadHeight"] + p["M25InsertDepth"], x, y))
     b_adds, b_cuts = button_features(g)
     adds += b_adds
     cuts += b_cuts
@@ -359,7 +360,7 @@ def retainer(g):
         x = p["RetainerPadRadius"] * math.cos(math.radians(ang))
         y = p["RetainerPadRadius"] * math.sin(math.radians(ang))
         ring = ring.cut(cyl(p["RetainerPadDiameter"] / 2.0 + 0.3, z1 - p["RetainerPadHeight"] - 0.2, z1 + 1, x, y))
-        ring = ring.cut(cyl(p["M2Clearance"] / 2.0, z0 - 1, z1 + 1, x, y))
+        ring = ring.cut(cyl(p["M25Clearance"] / 2.0, z0 - 1, z1 + 1, x, y))
     return ring.removeSplitter()
 
 
@@ -445,7 +446,7 @@ def button_features(g):
     so_top = math.sqrt((g.rs - g.t) ** 2 - (hs + p["BtnStandoff"] / 2.0) ** 2) + 0.8
     for sx in (-1, 1):
         adds.append(placed(cyl(p["BtnStandoff"] / 2.0, board_top, so_top, sx * hs, 0)))
-        cuts.append(placed(cyl(p["M2InsertHole"] / 2.0, board_top - 1, board_top + p["M2InsertDepth"], sx * hs, 0)))
+        cuts.append(placed(cyl(p["M25InsertHole"] / 2.0, board_top - 1, board_top + p["M25InsertDepth"], sx * hs, 0)))
     cuts.append(placed(cyl(p["BtnCapDiameter"] / 2.0 + p["BtnCapClearance"], board_top + 2, g.rs + 2, x_cap, 0)))
     cuts.append(placed(cyl(p["BtnPinHole"] / 2.0, board_top + 2, g.rs + 2, -x_cap, 0)))
     return adds, cuts

@@ -84,6 +84,21 @@ for x, y in SCREWS:
     ring = cyl(P["M3InsertHole"] + 2.4, z0, z0 + 6.0, x, y).cut(cyl(P["M3InsertHole"], z0, z0 + 6.0, x, y))
     assert ring.cut(S["CubeFront"]).Volume < TOL, ("insert wall", x, y, ring.cut(S["CubeFront"]).Volume)
 report["screws"] = len(SCREWS)
+# M2.5 x 5 socket head screws (head 4.5 x 2.5) of the display ring and the button board.
+def m25(point, axis, seat):
+    """Head behind the seat plane, shank ahead of it."""
+    base = point + axis * seat
+    return (Part.makeCylinder(2.25, 2.49, base - axis * 2.5, axis), Part.makeCylinder(1.25, 5.0, base, axis))
+edge = V(0, 1, 1).normalize()
+small = [m25(V(x, y, 0), V(0, 0, 1), S["DisplayRetainer"].BoundBox.ZMin)
+         for x, y in ((21.5 * a / 2 ** 0.5, 21.5 * b / 2 ** 0.5) for a in (-1, 1) for b in (-1, 1))]
+board_back = min(v.Point.dot(edge) for v in S["ButtonBoard"].Vertexes)
+small += [m25(V(x, 0, 0), edge, board_back) for x in (-12.5, 12.5)]
+for head, shank in small:
+    for f in ("CubeFront", "GY521", "SpeakerReserve", "AmpReserve", "MicReserve", "ButtonCap"):
+        assert head.common(S[f]).Volume < TOL, ("M2.5 head", f)
+        assert shank.common(S[f]).Volume < TOL, ("M2.5 shank", f)
+report["small_screw_head_gap"] = round(min(h.distToShape(S["CubeFront"])[0] for h, _ in small), 2)
 # The button cap must travel 0.4 mm inwards without touching the wall, and the board must reach the
 # actuators: cap flange to actuator top gap.
 press = S["ButtonCap"].copy()
