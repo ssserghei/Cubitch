@@ -25,7 +25,7 @@ P = {n: float(getattr(sheet.get(n), "Value", sheet.get(n))) for n in (
 SCREWS = [(s * P["ScrewX"], P["ScrewY"]) for s in (-1, 1)] + [(s * P["SideScrewX"], P["SideScrewY"]) for s in (-1, 1)]
 App.closeDocument(doc.Name)
 
-printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap"]
+printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap", "SpeakerInsert"]
 dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "BatteryReserve", "Speaker", "Amp", "AmpWires",
          "Mic", "MicWires", "GY521Wires", "DisplayPlug", "ButtonBoard"]
 report = {}
@@ -93,19 +93,26 @@ edge = V(0, 1, 1).normalize()
 small = [m25(V(x, y, 0), V(0, 0, 1), S["DisplayRetainer"].BoundBox.ZMin)
          for x, y in ((21.5 * a / 2 ** 0.5, 21.5 * b / 2 ** 0.5) for a in (-1, 1) for b in (-1, 1))]
 board_back = min(v.Point.dot(edge) for v in S["ButtonBoard"].Vertexes)
-small += [m25(V(x, 0, 0), edge, board_back) for x in (-12.5, 12.5)]
+row = V(0, 1, -1).normalize() * 1.27
+small += [m25(V(x, 0, 0) + row, edge, board_back) for x in (-15.24, 15.24)]
 for head, shank in small:
     for f in ("CubeFront", "GY521", "Speaker", "Amp", "Mic", "ButtonCap"):
         assert head.common(S[f]).Volume < TOL, ("M2.5 head", f)
         assert shank.common(S[f]).Volume < TOL, ("M2.5 shank", f)
 report["small_screw_head_gap"] = round(min(h.distToShape(S["CubeFront"])[0] for h, _ in small), 2)
-sp = S["Speaker"].copy()
-n_max = 0.0
-for _ in range(16):
-    sp.translate(V(0, 0, 0.5))
-    n_max = max(n_max, sp.common(S["CubeBack"]).Volume)
-report["speaker_lip_overlap"] = round(n_max, 1)
-assert 5.0 < n_max < 60.0, n_max
+# The insert with the small speaker and the round speaker use the same collar: each snaps in past the lip.
+for n in ("CubeBack", "BatteryReserve", "Amp", "Board", "BoardParts"):
+    assert S["SpeakerRound"].common(S[n]).Volume < TOL, ("round speaker", n)
+for n in ("SpeakerInsert", "SpeakerRound"):
+    m, worst = S[n].copy(), 0.0
+    for _ in range(16):
+        m.translate(V(0, 0, 0.5))
+        worst = max(worst, m.common(S["CubeBack"]).Volume)
+    report[n + "_lip_overlap"] = round(worst, 1)
+    assert 5.0 < worst < 60.0, (n, worst)
+report["speaker_lift_overlap"] = round(sweep_free("Speaker", ["CubeBack", "SpeakerInsert"], V(0, 0, 0.5), 16), 4)
+assert report["speaker_lift_overlap"] < TOL
+report["round_speaker_to_battery"] = gap("SpeakerRound", "BatteryReserve")
 report["battery_lift_overlap"] = round(sweep_free("BatteryReserve", ["CubeBack"], V(0, 0, 1.0), 25), 4)
 assert report["battery_lift_overlap"] < TOL
 for n in ("Speaker", "BatteryReserve"):
@@ -132,7 +139,7 @@ for n, part, step, limit in (("Amp", "CubeBack", V(0, 0, 0.5), 20.0), ("Mic", "C
     assert 0.5 < worst < limit, (n, worst)
 report["speaker_to_battery"] = gap("Speaker", "BatteryReserve")
 report["battery_to_board_parts"] = gap("BatteryReserve", "BoardParts")
-report["plastic_in_front_of_speaker"] = gap("Speaker", "CubeBack")
+report["plastic_in_front_of_speaker"] = gap("SpeakerRound", "CubeBack")
 # The button cap must travel 0.4 mm inwards without touching the wall, and the board must reach the
 # actuators: cap flange to actuator top gap.
 press = S["ButtonCap"].copy()
@@ -140,6 +147,20 @@ press.translate(V(0, -0.4, -0.4) * (1 / 2 ** 0.5))
 report["cap_press_overlap"] = round(press.common(S["CubeFront"]).Volume, 4)
 report["cap_to_switch"] = gap("ButtonCap", "ButtonBoard")
 report["button_board_to_front"] = gap("ButtonBoard", "CubeFront")
+# Clearance around the button board: to every other part, and to the case beyond its two standoffs.
+report["button_board_gaps"] = {n: gap("ButtonBoard", n) for n in printed + dummy
+                               if n not in ("CubeFront", "ButtonCap", "ButtonBoard") and gap("ButtonBoard", n) < 8.0}
+pads = [Part.makeCylinder(3.3, 30.0, V(x, 0, 0) + row + edge * (board_back + 1.0), edge) for x in (-15.24, 15.24)]
+free = S["CubeFront"].cut(pads[0]).cut(pads[1])
+report["button_board_to_case"] = round(S["ButtonBoard"].distToShape(free)[0], 2)
+assert report["button_board_to_case"] > 0.3
+slide = S["ButtonBoard"].copy()
+worst = 0.0
+for _ in range(12):
+    slide.translate(edge * -1.0)
+    worst = max(worst, slide.common(S["CubeFront"]).Volume, slide.common(S["DisplayRetainer"]).Volume)
+report["button_board_slide_overlap"] = round(worst, 4)
+assert worst < TOL
 assert report["cap_press_overlap"] < TOL
 assert report["cap_to_switch"] < 0.05
 print("CUBE_CHECK=" + json.dumps(report))

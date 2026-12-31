@@ -42,33 +42,40 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   the cube faces; its header edge points at the board and the plugged-in socket hangs free.
 - **Microphone (INMP441, round Ø14)** snaps into a collar on the inside of the +X face behind a Ø3 hole,
   soldered pin ends towards the wall, sockets towards the middle.
-- **Amplifier (MAX98357A with a screw terminal)** clicks into two brackets in the back half, between the
-  battery and the +Y face: terminal down and towards the speaker, pin socket up.
+- **Amplifier (MAX98357A with a screw terminal)** clicks into two brackets in the back half between the
+  battery and the +X face (on the right with the USB-C towards you and the display up): terminal down and
+  towards the speaker, pin socket up. Its wires go straight up past the board edge to J4, about 30 mm.
 - **Plug-in wiring.** Every module keeps its pin socket (8.5 mm) and 4.5 mm for the wires behind it. The
   12-pin connector of the display cable (31.5 × 26 × 5.2 mm with its heat-shrink) lies flat above the
   ESP32, clear of the antenna; it has no mount, fix it with foam tape. Module, socket and terminal sizes are
   typical ones compared with a photo of the wired modules, not measured.
-- **Speaker FUET FS28DS0820-H9.4-R01** (LCSC C5156351, 8 Ω 2 W, Ø28 × 11 mm) snaps into a collar in
-  the middle of the back face, under the battery, cone outwards. The cube stands on a side with the
-  display towards the user, so the sound leaves at the rear. The flange rests on a seat, the surround
-  has 0.8 mm of free travel, and a soft lip (Ø27) holds the flange. Sound holes Ø3 open into four
-  grooves (4.4 mm wide, 1.6 mm deep) that run out to the rounded edge, so the holes are not sealed
-  when the cube lies display up. Sizes are from the datasheet; the flange thickness (`SpkFlange`, 2.0 mm) is
-  not given there and was scaled from its drawing.
-- **Battery.** Four corner posts hold a 103450 LiPo (50 × 34 × 10 mm, assumed) 1 mm above the speaker
-  magnet; about 11.7 mm stays free up to the board. Nothing holds it down yet.
+- **Speaker.** A round collar in the middle of the back face, under the battery, takes either of two
+  speakers. The cube stands on a side with the display towards the user, so the sound leaves at the rear.
+  - *Small one, 15.1 × 11.4 × 3.65 mm (measured):* glued with hot glue into a printed insert (Ø27.8), which
+    snaps into the collar. The tray is open at one end for the wires; turn it towards the amplifier.
+  - *FUET FS28DS0820-H9.4-R01* (LCSC C5156351, 8 Ω 2 W, Ø28 × 11 mm): snaps into the same collar without the
+    insert. Its flange thickness (`SpkFlange`, 2.0 mm) was scaled from the datasheet drawing.
+
+  Sound holes Ø3 open into four grooves (4.4 mm wide, 1.6 mm deep) that run out to the rounded edge, so
+  the holes are not sealed when the cube lies display up.
+- **Battery.** It lies along Y. Four corner posts hold a 103450 LiPo (50 × 34 × 10 mm, assumed) 1 mm above the magnet
+  of the round speaker; about 11.7 mm stays free up to the board. Nothing holds it down yet.
 - **Joint.** The halves meet at the board's top surface with a 3 mm lap inside the 2.8 mm wall. Four
   M3 × 12 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
   half: two beyond the antenna edge, two in the 3.2 mm gaps beside the board near the USB side. At
   the side bosses the front half takes the full wall thickness and the lap is interrupted. There are
   no snap tongues any more: they would not hold in a soft material.
 - **USB-C:** a plug-sized opening (12.8 × 6.9, r = 2) through the -Y wall; the plug reaches the receptacle.
-- **Buttons.** A hand-wired perfboard, 30 × 10 mm, with two 6 × 6 × 5 mm tact switches 10 mm apart,
-  sits under the sphere zone on the edge between the display face and the +Y face (opposite the
-  USB-C). The sphere zones never touch the table, so the cube can lie on any face without pressing
-  anything. The user button (IO38) is under a printed cap (Ø7, flush with the surface, flange
-  inside). Reset is under a Ø1.6 pin hole, pressed with a paper clip. The board hangs on two
-  standoffs 25 mm apart (two M2.5 × 5 screws from inside, into M2.5 inserts); the switches face outwards.
+- **Buttons.** A hand-wired perfboard, 15 × 4 holes at 2.54 mm (38.1 × 10.2 mm), with two 6 × 6 × 5 mm
+  tact switches sits under the sphere zone on the edge between the display face and the +Y face (opposite
+  the USB-C). The sphere zones never touch the table, so the cube can lie on any face without pressing
+  anything. The user button (IO38) is in the middle of the edge under a printed cap (Ø7, flush with the
+  surface, flange inside). Reset is 7.62 mm (3 steps) beside it under a Ø1.6 pin hole, pressed with a paper
+  clip. The board hangs on two standoffs, two M2.5 × 5 screws from inside into M2.5 inserts.
+
+  Seen from the switch side with the display above, columns 1 to 15 from the left, rows A to D from the
+  display: user button legs in columns 7 and 9, Reset in 4 and 6, both in rows A and D; screws in C2 and
+  C14, drilled to Ø2.8. The board clears the case by 0.5 mm and the display ring by 0.44 mm.
 - **Display retainer:** a ring that presses the display into its pocket, held by four M2.5 × 5
   screws into M2.5 inserts in pads on the front wall.
 
@@ -85,6 +92,7 @@ checked that each mesh is a closed solid. Not sliced yet.
 | `cubitch_front.stl` | display face down | none expected: same sphere angle, the window chamfer prints as a 45° overhang |
 | `cubitch_display_retainer.stl` | flat | none |
 | `cubitch_button_cap.stl` | flange down | none |
+| `cubitch_speaker_insert.stl` | flat, only for the small speaker | none |
 
 About 102 cm³ of plastic in total, so roughly 110–120 g with solid walls. Print the retainer first:
 it shows whether the clearances suit the printer.
@@ -96,15 +104,15 @@ it shows whether the clearances suit the printer.
 - Insert holes are Ø4.0 × 8 (M3) and Ø3.3 × 4 (M2.5): the same inserts and the same M3 hole as in
   the `xiao-wio-18650-tube-case` boxes. For other inserts change `M3InsertHole`, `M3InsertDepth`,
   `M25InsertHole` and `M25InsertDepth` in the `Parameters` sheet and rebuild.
-- Button board: perfboard 30 × 10 mm, two tact switches 6 × 6 × 5 mm (actuator 5 mm above the
-  board), centres 10 mm apart, M2.5 holes (Ø2.7) 25 mm apart on the board's centre line.
+- Button board: perfboard 15 × 4 holes, two tact switches 6 × 6 × 5 mm (actuator 5 mm above the board).
 
 ## Assembly
 
 1. Melt all ten inserts into the front half, flush with the plastic.
-2. Solder wires to the speaker and push it into its collar in the back half until the lip snaps over
-   the flange, wires through the notch towards the +Y face. Screw them into the
-   amplifier terminal, click the amplifier into its brackets and put the battery on its four posts.
+2. Glue the small speaker into its insert, diaphragm down over the window, a bead of hot glue around it.
+   Push the insert (or the round speaker) into the collar until the lip snaps over it, wires through the
+   notch towards the +X face. Screw them into the amplifier terminal, click the amplifier into its brackets
+   and put the battery on its four posts.
 3. Put the display into its pocket, tail towards the USB side, fold the FPC through the retainer slot
    and screw the retainer on.
 4. Drop the button cap into its hole from inside and screw the button board on, switches outwards.

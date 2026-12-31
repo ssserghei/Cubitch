@@ -20,9 +20,9 @@ OUT = os.path.join(HERE, "stl")
 V = App.Vector
 
 ROTATE = {"CubeBack": None, "CubeFront": App.Rotation(V(1, 0, 0), 180), "DisplayRetainer": None,
-          "ButtonCap": App.Rotation(V(1, 0, 0), 45)}
+          "SpeakerInsert": None, "ButtonCap": App.Rotation(V(1, 0, 0), 45)}
 FILES = {"CubeBack": "cubitch_back.stl", "CubeFront": "cubitch_front.stl", "DisplayRetainer": "cubitch_display_retainer.stl",
-         "ButtonCap": "cubitch_button_cap.stl"}
+         "ButtonCap": "cubitch_button_cap.stl", "SpeakerInsert": "cubitch_speaker_insert.stl"}
 
 os.makedirs(OUT, exist_ok=True)
 doc = App.openDocument(TARGET)

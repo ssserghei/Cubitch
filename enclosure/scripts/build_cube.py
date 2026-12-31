@@ -50,7 +50,7 @@ DEFAULTS = [
     ("RetainerPadRadius", 21.5), ("RetainerPadDiameter", 7.0), ("RetainerPadHeight", 2.0),
     ("M25InsertHole", 3.3), ("M25InsertDepth", 4.0), ("M25Clearance", 2.9),
     ("Joint", None),
-    ("ScrewX", 20.0), ("ScrewY", 24.0), ("ScrewPostDiameter", 10.0), ("ScrewHeadHole", 6.2),
+    ("ScrewX", 21.0), ("ScrewY", 24.0), ("ScrewPostDiameter", 10.0), ("ScrewHeadHole", 6.2),
     ("ScrewClearance", 3.4), ("ScrewPostEngage", 5.0), ("SideScrewX", 34.9), ("SideScrewY", -25.0),
     ("SideBossWidth", 9.5), ("SideBossReach", 5.2), ("SideBossHeight", 9.0),
     # Inserts on hand (thread x length x outside diameter): M3 x 3 x 4.2, M2.5 x 3 x 3.5.
@@ -62,24 +62,28 @@ DEFAULTS = [
     ("Plug-in wiring, sizes read from a photo - measure yours", None),
     ("PinSocket", 8.5), ("PinSocketThickness", 2.54), ("PinSpacer", 2.5), ("WireBend", 4.5), ("PinStub", 2.0),
     ("DisplayPlugLength", 31.5), ("DisplayPlugWidth", 26.0), ("DisplayPlugThickness", 5.2),
-    ("MAX98357A with a screw terminal, beside the battery", None),
-    ("AmpWidth", 17.8), ("AmpLength", 19.4), ("AmpThickness", 1.6), ("AmpClearance", 0.2), ("AmpY0", 16.4),
+    ("MAX98357A with a screw terminal, +X side of the battery", None),
+    ("AmpWidth", 17.8), ("AmpLength", 19.4), ("AmpThickness", 1.6), ("AmpClearance", 0.2), ("AmpX0", 16.4), ("AmpY", 1.6),
     ("AmpBottomZ", -24.5), ("AmpTerminal", 10.0), ("AmpTerminalWidth", 8.0), ("AmpTerminalDepth", 8.0),
     ("INMP441 round board, +X face", None),
     ("MicDiameter", 14.0), ("MicThickness", 1.2), ("MicClearance", 0.2), ("MicY", 0.0), ("MicZ", 19.0),
     ("MicSeat", 2.4), ("MicHole", 3.0), ("MicLip", 0.4),
-    ("Speaker FUET FS28DS0820-H9.4-R01 (LCSC C5156351), back face, under the battery", None),
+    ("Speaker mount on the back face under the battery, for FUET FS28DS0820-H9.4-R01 (LCSC C5156351)", None),
     ("SpkDiameter", 28.0), ("SpkFlange", 2.0), ("SpkDepth", 9.4), ("SpkSurround", 1.6),
     ("SpkSurroundDiameter", 25.6), ("SpkBasketDiameter", 26.2), ("SpkMagnetDiameter", 21.5), ("SpkMagnetHeight", 2.8),
     ("SpkSeat", 2.4), ("SpkSeatDiameter", 26.0), ("SpkPocketClearance", 0.2),
     ("SpkCollarWall", 2.0), ("SpkLipDiameter", 27.0), ("SpkLipLength", 1.2), ("SpkNotch", 8.0),
     ("SpkHole", 3.0), ("SpkHolePitch", 4.2), ("SpkGrilleRadius", 11.5),
     ("SpkGrooveWidth", 4.4), ("SpkGroovePitch", 6.0), ("SpkGrooveDepth", 1.6),
+    ("Small speaker, glued into an insert that snaps into the same mount", None),
+    ("MiniLength", 15.13), ("MiniWidth", 11.39), ("MiniHeight", 3.65), ("MiniClearance", 0.3),
+    ("MiniWindowLength", 11.7), ("MiniWindowWidth", 8.0), ("MiniFloor", 1.0), ("MiniFrameWall", 1.6), ("MiniFrameHeight", 2.4),
+    ("InsertClearance", 0.1),
     ("Battery LiPo 103450 (assumed)", None),
-    ("BatLength", 50.0), ("BatWidth", 34.0), ("BatHeight", 10.0), ("BatY", -4.0), ("BatGap", 1.0), ("BatClearance", 0.4),
+    ("BatLength", 50.0), ("BatWidth", 34.0), ("BatHeight", 10.0), ("BatX", -3.4), ("BatY", -8.2), ("BatGap", 1.0), ("BatClearance", 0.4),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
-    ("BtnBoardLength", 30.0), ("BtnBoardWidth", 10.0), ("BtnBoardThickness", 1.6), ("BtnSpacing", 10.0),
-    ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 25.0), ("BtnStandoff", 5.6),
+    ("BtnBoardLength", 38.1), ("BtnBoardWidth", 10.16), ("BtnBoardThickness", 1.6), ("BtnSpacing", 7.62),
+    ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 30.48), ("BtnScrewRow", 1.27), ("BtnStandoff", 5.6),
     ("BtnCapDiameter", 7.0), ("BtnCapClearance", 0.25), ("BtnFlangeDiameter", 9.0), ("BtnFlangeThickness", 1.0),
     ("BtnFlangeGap", 0.3), ("BtnCapRecess", 0.0), ("BtnPinHole", 1.6),
 ]
@@ -240,7 +244,8 @@ def back_features(g, back):
         shelf = gx + 2.0
         prof = [(-1.5, zs - 0.2), (lip, zs - 0.2), (lip, zb), (shelf, zb), (shelf, zb - 1.2),
                 (-1.5, zb - 1.2 - (shelf + 1.5))]
-        for y in (3.0, 24.0, 44.0):
+        # On +X the ledges leave a gap for the amplifier, which drops in from above, and for its wires.
+        for y in ((3.0, 24.0, 44.0) if side == "-X" else (0.8, 27.2, 44.0)):
             s = g.ky(y)
             adds.append(g.wall_prism(side, prof, s - 3.0, s + 3.0))
         # Stop beyond the antenna edge (KiCad y = 0): keeps the board against the USB wall.
@@ -308,8 +313,9 @@ def front_features(g, front):
     rail = [(-1.5, zr), (depth, zr), (depth, z_top + 2.0), (-1.5, z_top + 2.0 + depth + 1.5)]
     half_in = gw / 2.0 - 1.0
     half_out = gw / 2.0 + gc / 2.0 + 2.5
-    adds.append(g.wall_prism("-X", rail, yc - half_out, yc - half_in))
-    adds.append(g.wall_prism("-X", rail, yc + half_in, yc + half_out))
+    within = rounded_cube(g.a - 1.0, g.rs - 1.0)              # never reaches the outer surface
+    adds.append(g.wall_prism("-X", rail, yc - half_out, yc - half_in).common(within))
+    adds.append(g.wall_prism("-X", rail, yc + half_in, yc + half_out).common(within))
     cuts.append(g.wall_prism("-X", [(n0, z0 - 1), (n1, z0 - 1), (n1, z_top), (n0, z_top)],
                              yc - gw / 2.0 - gc / 2.0, yc + gw / 2.0 + gc / 2.0))
     # Screw bosses: columns from the front face down to the split, pilot hole for M3.
@@ -375,7 +381,7 @@ def speaker_features(g):
             disc(p["SpkLipDiameter"], groove - 0.1, tip + 1.0), disc(p["SpkLipDiameter"], tip - 0.8, tip + 0.01, pocket + 0.4)]
     # Solder tags and wires leave towards the amplifier.
     h = p["SpkNotch"] / 2.0
-    cuts.append(box(-h, h, 11.0, 20.0, -g.q + seat, -g.q + tip + 1.0))
+    cuts.append(box(11.0, 20.0, -h, h, -g.q + seat, -g.q + tip + 1.0))
     w, rg = p["SpkGrooveWidth"] / 2.0, p["SpkGrilleRadius"]
     for k in (-1.5, -0.5, 0.5, 1.5):
         y = k * p["SpkGroovePitch"]
@@ -384,14 +390,15 @@ def speaker_features(g):
             x = i * p["SpkHolePitch"]
             if math.hypot(x, y) <= rg:
                 cuts.append(cyl(p["SpkHole"] / 2.0, -g.a - 1, -g.q + 0.5, x, y))
-    # Corners that hold the battery above the speaker.
+    # Corners that hold the battery above the speaker. It lies along Y and leaves the +X side to the amplifier.
     z = battery_z(g)
-    lx, ly, c = p["BatLength"] / 2.0, p["BatWidth"] / 2.0, p["BatClearance"]
+    lx, ly, c = p["BatWidth"] / 2.0, p["BatLength"] / 2.0, p["BatClearance"]
+    bx, by = p["BatX"], p["BatY"]
     for sx in (-1, 1):
         for sy in (-1, 1):
-            post = box(sx * (lx - 4.0), sx * (lx + c + 2.0), p["BatY"] + sy * (ly - 4.0), p["BatY"] + sy * (ly + c + 2.0),
+            post = box(bx + sx * (lx - 4.0), bx + sx * (lx + c + 2.0), by + sy * (ly - 4.0), by + sy * (ly + c + 2.0),
                        -g.q - 1.0, z + 6.0)
-            adds.append(post.cut(box(-lx - c, lx + c, p["BatY"] - ly - c, p["BatY"] + ly + c, z, z + 20)))
+            adds.append(post.cut(box(bx - lx - c, bx + lx + c, by - ly - c, by + ly + c, z, z + 20)))
     return adds, cuts
 
 
@@ -400,26 +407,34 @@ def battery_z(g):
     return -g.q + p["SpkSeat"] + p["SpkDepth"] + p["BatGap"]
 
 
+def to_amp_side(p, shape):
+    """Turn a shape drawn towards +Y to the +X wall, where the amplifier sits next to its wires (J4)."""
+    shape = shape.copy()
+    shape.rotate(V(0, 0, 0), V(0, 0, 1), -90)
+    shape.translate(V(0, p["AmpY"], 0))
+    return shape
+
+
 def amp_features(g):
-    """Two side brackets for the amplifier between the battery and the +Y wall.
+    """Two side brackets for the amplifier between the battery and the +X wall.
 
     The board lies flat, screw terminal down and towards the speaker, pin socket up. It rests on side
     ledges and clicks under two small lips.
     """
     p = g.p
     c, zb = p["AmpClearance"], p["AmpBottomZ"]
-    hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpY0"], p["AmpY0"] + p["AmpLength"]
+    hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpX0"], p["AmpX0"] + p["AmpLength"]
     zt = zb + p["AmpThickness"]
     ym = (y0 + y1) / 2.0
     adds, cuts = [], []
     for s in (-1, 1):
-        # Open towards the +Y wall; the pins at that end keep clear of the ledge.
+        # Drawn towards +Y. Open towards the wall; the pins at that end keep clear of the ledge.
         b = box(s * (hw - 1.5), s * (hw + c + 2.0), y0 - c - 2.0, y1 - 5.0, -g.q - 1.0, zt + 3.0)
         b = b.cut(box(-hw - c, hw + c, y0 - c, y1 + 5.0, zb, zt + 10.0))
         prof = [(s * (hw + c + 0.1), zt + 0.2), (s * (hw - 0.5), zt + 0.8), (s * (hw - 0.5), zt + 1.2), (s * (hw + c + 0.1), zt + 2.4)]
         pts = [V(x, ym - 3.0, z) for x, z in prof]
         b = b.fuse(Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(0, 6.0, 0)))
-        adds.append(b)
+        adds.append(to_amp_side(p, b))
     return adds, cuts
 
 
@@ -457,6 +472,7 @@ def mic_features(g):
 
 
 def speaker_dummy(g):
+    """The round speaker that the mount also takes."""
     p = g.p
     def disc(d, n0, n1):
         return cyl(d / 2.0, -g.q + n0, -g.q + n1)
@@ -465,6 +481,34 @@ def speaker_dummy(g):
     s = disc(p["SpkSurroundDiameter"], n - p["SpkSurround"], n).fuse(disc(p["SpkDiameter"], n, n + p["SpkFlange"]))
     s = s.fuse(disc(p["SpkBasketDiameter"], n + p["SpkFlange"], back - p["SpkMagnetHeight"]))
     return s.fuse(disc(p["SpkMagnetDiameter"], back - p["SpkMagnetHeight"], back)).removeSplitter()
+
+
+def speaker_insert(g):
+    """Disc with the flange of the round speaker: it snaps into the same collar and carries the small one.
+
+    The small speaker lies in a shallow tray, diaphragm to the holes, and is fixed with hot glue. The end
+    of the tray towards the amplifier (+X) is open for its wires.
+    """
+    p = g.p
+    c = p["InsertClearance"]
+    z0 = -g.q + p["SpkSeat"] + 0.02
+    zs = z0 + p["MiniFloor"]
+    hx, hy = p["MiniWidth"] / 2.0 + p["MiniClearance"], p["MiniLength"] / 2.0 + p["MiniClearance"]
+    w = p["MiniFrameWall"]
+    top = zs + p["MiniFrameHeight"]
+    part = cyl(p["SpkDiameter"] / 2.0 - c, z0, z0 + p["SpkFlange"]).fuse(box(-hx - w, hx + w, -hy - w, hy + w, z0, top))
+    part = part.cut(box(-hx, hx, -hy, hy, zs, 0)).cut(box(-hx + 1.0, hx - 1.0, 0, hy + w + 1.0, zs, 0))
+    wx, wy = p["MiniWindowWidth"] / 2.0, p["MiniWindowLength"] / 2.0
+    part = part.cut(box(-wx, wx, -wy, wy, z0 - 1, zs + 1)).removeSplitter()
+    part.rotate(V(0, 0, 0), V(0, 0, 1), -90)
+    return part
+
+
+def mini_speaker_dummy(g):
+    p = g.p
+    z = -g.q + p["SpkSeat"] + p["MiniFloor"] + 0.04
+    x, y = p["MiniWidth"] / 2.0, p["MiniLength"] / 2.0
+    return box(-y, y, -x, x, z, z + p["MiniHeight"])
 
 
 def common_cuts(g, part):
@@ -505,7 +549,8 @@ def dummies(g):
     p = g.p
     d = {}
     hw = p["BoardWidth"] / 2.0
-    d["Speaker"] = speaker_dummy(g)
+    d["Speaker"] = mini_speaker_dummy(g)
+    d["SpeakerRound"] = speaker_dummy(g)
     d["Board"] = box(-hw, hw, g.edge_y, g.edge_y + p["BoardDepth"], g.zb, g.zs)
     comps = None
     for name, x0, x1, y0, y1, hgt in TOP_PARTS:
@@ -540,10 +585,10 @@ def dummies(g):
         box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps, z0 + 1.0))
     d["GY521Wires"] = box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps - wb, z0 - ps)
     # Battery reserve.
-    lx, ly, z = p["BatLength"] / 2.0, p["BatWidth"] / 2.0, battery_z(g) + 0.02
-    d["BatteryReserve"] = box(-lx, lx, p["BatY"] - ly, p["BatY"] + ly, z, z + p["BatHeight"])
+    lx, ly, z = p["BatWidth"] / 2.0, p["BatLength"] / 2.0, battery_z(g) + 0.02
+    d["BatteryReserve"] = box(p["BatX"] - lx, p["BatX"] + lx, p["BatY"] - ly, p["BatY"] + ly, z, z + p["BatHeight"])
     # MAX98357A: terminal down at the speaker end, 7-pin socket up at the wall end.
-    hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpY0"], p["AmpY0"] + p["AmpLength"]
+    hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpX0"], p["AmpX0"] + p["AmpLength"]
     zb = p["AmpBottomZ"] + 0.02
     zt = zb + p["AmpThickness"]
     tw = p["AmpTerminalWidth"] / 2.0
@@ -553,6 +598,8 @@ def dummies(g):
         box(-8.89, 8.89, y1 - 3.0, y1 - 3.0 + pt, zt, zt + p["PinSpacer"] + ps))
     top = zt + p["PinSpacer"] + ps
     d["AmpWires"] = box(-8.89, 8.89, y1 - 3.0, y1 - 3.0 + pt, top, top + wb)
+    for n in ("Amp", "AmpWires"):
+        d[n] = to_amp_side(p, d[n])
     # INMP441: two 3-pin sockets towards the middle of the cube.
     yc, zc = p["MicY"], p["MicZ"]
     x = g.q - p["MicSeat"] - 0.02
@@ -575,7 +622,9 @@ def dummies(g):
 # Button board: a hand-wired perfboard with two 6 x 6 tact switches, under the sphere zone on the
 # edge between the display face (+Z) and the +Y face. The sphere zones never touch the table, so
 # the cube can lie on any face without pressing a button. User button (IO38) under a printed cap,
-# Reset under a pin hole. Local frame: X along the edge, Y across it, Z out along (0, 1, 1).
+# Reset under a pin hole. Everything sits on the 2.54 mm grid of the perfboard: 15 x 4 holes, switch
+# centres 3 steps apart, screws 6 steps either side of the user button, one half step off the middle.
+# Local frame: X along the edge, Y across it, Z out along (0, 1, 1).
 def button_frame():
     s = 1.0 / math.sqrt(2.0)
     m = App.Matrix(1, 0, 0, 0, 0, s, s, 0, 0, -s, s, 0, 0, 0, 0, 1)
@@ -584,7 +633,7 @@ def button_frame():
 
 def button_levels(g):
     p = g.p
-    x_cap = -p["BtnSpacing"] / 2.0
+    x_cap = 0.0                                               # the user button is in the middle of the edge
     r_in = math.sqrt((g.rs - g.t) ** 2 - x_cap ** 2)          # inner sphere over the cap axis
     # Flat flange under a curved wall: its outer edge is the tightest point.
     # Near the edge the inner wall is also bounded by the two inner face planes (a V along the edge).
@@ -610,12 +659,21 @@ def button_features(g):
     adds, cuts = [], []
     hs = p["BtnScrewSpacing"] / 2.0
     # Standoffs end 0.8 mm into the wall at their outer edge, so they never show outside.
-    so_top = math.sqrt((g.rs - g.t) ** 2 - (hs + p["BtnStandoff"] / 2.0) ** 2) + 0.8
+    ys = p["BtnScrewRow"]
+    r_out = p["BtnStandoff"] / 2.0
+    so_top = math.sqrt((g.rs - g.t) ** 2 - (hs + r_out) ** 2 - (ys + r_out) ** 2) + 0.8
     for sx in (-1, 1):
-        adds.append(placed(cyl(p["BtnStandoff"] / 2.0, board_top, so_top, sx * hs, 0)))
-        cuts.append(placed(cyl(p["M25InsertHole"] / 2.0, board_top - 1, board_top + p["M25InsertDepth"], sx * hs, 0)))
+        adds.append(placed(cyl(p["BtnStandoff"] / 2.0, board_top, so_top, sx * hs, ys)))
+        cuts.append(placed(cyl(p["M25InsertHole"] / 2.0, board_top - 1, board_top + p["M25InsertDepth"], sx * hs, ys)))
+    # The board comes in from the middle of the cube: a notch in the screw bosses lets its ends pass.
+    hl, hw = p["BtnBoardLength"] / 2.0 + 0.5, p["BtnBoardWidth"] / 2.0 + 0.5
+    cuts.append(placed(box(-hl, hl, -hw, hw, board_top - 14.0, board_top)))
+    slab = box(-hl, hl, -hw, hw, board_top - 0.1, board_top + 0.6)      # and only the standoffs touch it
+    for sx in (-1, 1):
+        slab = slab.cut(cyl(r_out, board_top - 1, board_top + 1, sx * hs, ys))
+    cuts.append(placed(slab))
     cuts.append(placed(cyl(p["BtnCapDiameter"] / 2.0 + p["BtnCapClearance"], board_top + 2, g.rs + 2, x_cap, 0)))
-    cuts.append(placed(cyl(p["BtnPinHole"] / 2.0, board_top + 2, g.rs + 2, -x_cap, 0)))
+    cuts.append(placed(cyl(p["BtnPinHole"] / 2.0, board_top + 2, g.rs + 2, x_cap + p["BtnSpacing"], 0)))
     return adds, cuts
 
 
@@ -634,7 +692,7 @@ def button_dummies(g):
     x_cap, flange_top, act_top, board_top = button_levels(g)
     l, w, t = p["BtnBoardLength"] / 2.0, p["BtnBoardWidth"] / 2.0, p["BtnBoardThickness"]
     board = box(-l, l, -w, w, board_top - t, board_top)
-    for x in (x_cap, -x_cap):
+    for x in (x_cap, x_cap + p["BtnSpacing"]):
         board = board.fuse(box(x - 3.0, x + 3.0, -3.0, 3.0, board_top, board_top + 3.5))
         board = board.fuse(cyl(1.75, board_top + 3.5, act_top, x, 0))
     return placed(board)
@@ -651,7 +709,8 @@ def main():
     back, front = shells(g)
     back = common_cuts(g, back_features(g, back)).removeSplitter()
     front = common_cuts(g, front_features(g, front)).removeSplitter()
-    shapes = {"CubeBack": back, "CubeFront": front, "DisplayRetainer": retainer(g), "ButtonCap": button_cap(g)}
+    shapes = {"CubeBack": back, "CubeFront": front, "DisplayRetainer": retainer(g), "ButtonCap": button_cap(g),
+              "SpeakerInsert": speaker_insert(g)}
     shapes.update(dummies(g))
     shapes["ButtonBoard"] = button_dummies(g)
     for obj in list(doc.Objects):
@@ -663,7 +722,7 @@ def main():
         obj.Label = label
         obj.Shape = shape
     doc.recompute()
-    for label in ("CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap"):
+    for label in ("CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap", "SpeakerInsert"):
         part = doc.getObjectsByLabel(label)[0].Shape
         assert part.isValid() and len(part.Solids) == 1, (label, part.isValid(), len(part.Solids))
     if doc.FileName:

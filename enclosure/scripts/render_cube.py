@@ -26,6 +26,7 @@ STYLE = {
     "Speaker": ((0.25, 0.25, 0.28), 0),
     "Amp": ((0.80, 0.30, 0.30), 0),
     "Mic": ((0.30, 0.70, 0.70), 0),
+    "SpeakerInsert": ((0.95, 0.85, 0.30), 0),
     "DisplayPlug": ((0.15, 0.15, 0.17), 0),
     "ButtonCap": ((0.85, 0.15, 0.20), 0),
     "ButtonBoard": ((0.10, 0.45, 0.25), 0),
@@ -100,7 +101,7 @@ with open(LOG, "w", encoding="utf-8") as log:
         snap(view, "back_with_board.png")
 
         # Back half without the board: speaker, battery and the amplifier in its brackets.
-        show_only(doc, ("CubeBack", "Speaker", "BatteryReserve", "Amp"))
+        show_only(doc, ("CubeBack", "Speaker", "SpeakerInsert", "Amp"))
         look(view, (0.55, 0.45, -1.0))
         snap(view, "back_modules.png")
 
@@ -127,7 +128,7 @@ with open(LOG, "w", encoding="utf-8") as log:
         for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecSidescrew", 34.9), ("SecButton", -5.3)):
             half = Part.makeBox(200, 200, 200, V(x, -100, -100))
             for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "GY521",
-                      "BatteryReserve", "Speaker", "Amp", "Mic", "DisplayPlug", "ButtonCap", "ButtonBoard"):
+                      "BatteryReserve", "Speaker", "SpeakerInsert", "Amp", "Mic", "DisplayPlug", "ButtonCap", "ButtonBoard"):
                 o = doc.addObject("Part::Feature", label + n)
                 o.Shape = get(n).Shape.common(half)
                 o.ViewObject.ShapeColor = STYLE[n][0]
@@ -138,7 +139,7 @@ with open(LOG, "w", encoding="utf-8") as log:
             snap(view, "section_%s.png" % label[3:].lower(), 1400, 1400)
         # Section through the speaker, along X.
         half = Part.makeBox(200, 200, 200, V(-100, 0, -100))
-        for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "Speaker", "BatteryReserve"):
+        for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "Speaker", "SpeakerInsert", "BatteryReserve"):
             o = doc.addObject("Part::Feature", "SecSpeaker" + n)
             o.Shape = get(n).Shape.common(half)
             o.ViewObject.ShapeColor = STYLE[n][0]
