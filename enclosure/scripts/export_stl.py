@@ -98,6 +98,8 @@ for label, rot in ROTATE.items():
     shape.translate(V(-(bb.XMin + bb.XMax) / 2.0, -(bb.YMin + bb.YMax) / 2.0, -bb.ZMin))
     mesh, slivers = printable_mesh(shape)
     assert mesh is not None, (label, "mesh not closed")
+    bb = mesh.BoundBox                                         # the box of the shape can be too large
+    mesh.translate(-(bb.XMin + bb.XMax) / 2.0, -(bb.YMin + bb.YMax) / 2.0, -bb.ZMin)
     path = os.path.join(OUT, FILES[label])
     mesh.write(path)
     report[FILES[label]] = {"facets": mesh.CountFacets, "sliver_overlaps": slivers, "volume_cm3": round(mesh.Volume / 1000, 2),
