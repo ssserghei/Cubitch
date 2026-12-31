@@ -43,13 +43,13 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
 - **Microphone (INMP441, round Ø14)** snaps into a collar on the inside of the +X face behind a Ø3 hole,
   soldered pin ends towards the wall, sockets towards the middle.
 - **Amplifier (MAX98357A with a screw terminal)** clicks into two brackets in the back half between the
-  battery and the +X face (on the right with the USB-C towards you and the display up): terminal down and
+  speaker and the +X face (on the right with the USB-C towards you and the display up): terminal down and
   towards the speaker, pin socket up. Its wires go straight up past the board edge to J4, about 30 mm.
 - **Plug-in wiring.** Every module keeps its pin socket (8.5 mm) and 4.5 mm for the wires behind it. The
   12-pin connector of the display cable (31.5 × 26 × 5.2 mm with its heat-shrink) lies flat above the
   ESP32, clear of the antenna; it has no mount, fix it with foam tape. Module, socket and terminal sizes are
   typical ones compared with a photo of the wired modules, not measured.
-- **Speaker.** A round collar in the middle of the back face, under the battery, takes either of two
+- **Speaker.** A round collar in the middle of the back face, takes either of two
   speakers. The cube stands on a side with the display towards the user, so the sound leaves at the rear.
   - *Small one, 15.1 × 11.4 × 3.65 mm (measured):* glued with hot glue into a printed insert (Ø27.8), which
     snaps into the collar. The tray is open at one end for the wires; turn it towards the amplifier.
@@ -58,8 +58,12 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
 
   Sound holes Ø3 open into four grooves (4.4 mm wide, 1.6 mm deep) that run out to the rounded edge, so
   the holes are not sealed when the cube lies display up.
-- **Battery.** It lies along Y. Four corner posts hold a 103450 LiPo (50 × 34 × 10 mm, assumed) 1 mm above the magnet
-  of the round speaker; about 11.7 mm stays free up to the board. Nothing holds it down yet.
+- **Battery.** A 21350 vape cell, the one of the `gopro-box` in `xiao-wio-18650-tube-case` (up to
+  Ø21.5 × 37 mm with tape and tabs), lies along Y beside the speaker, on the left with the USB-C towards
+  you and the display up. Two soft clips on the floor reach 25° past its middle and hold it; about 6 mm stay
+  free up to the board.
+- **Charging.** Kvadrat runs from 5 V (AMS1117-3.3) and has no charger. A place of 36 × 19 × 10 mm over the
+  speaker is kept free for a module with charging, cell protection and a 5 V boost; it has no mount.
 - **Joint.** The halves meet at the board's top surface with a 3 mm lap inside the 2.8 mm wall. Four
   M3 × 12 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
   half: two beyond the antenna edge, two in the 3.2 mm gaps beside the board near the USB side. At
@@ -112,7 +116,7 @@ it shows whether the clearances suit the printer.
 2. Glue the small speaker into its insert, diaphragm down over the window, a bead of hot glue around it.
    Push the insert (or the round speaker) into the collar until the lip snaps over it, wires through the
    notch towards the +X face. Screw them into the amplifier terminal, click the amplifier into its brackets
-   and put the battery on its four posts.
+   and press the cell into its clips.
 3. Put the display into its pocket, tail towards the USB side, fold the FPC through the retainer slot
    and screw the retainer on.
 4. Drop the button cap into its hole from inside and screw the button board on, switches outwards.
@@ -144,6 +148,7 @@ the front half lifting off, and the four M3 screws clearing the board. It is not
 - Check which side of the microphone board has the sound port: the mount puts the soldered side at the hole.
 - The GY-521 is held by its rails only; a drop of glue may be needed.
 - The button cap rattles about 0.3 mm when not pressed; a softer feel needs a test print.
-- Something to hold the battery down.
+- Choose the charger and 5 V boost module, then give it a mount and wire it to the USB-C.
+- Measure the cell (`CellDiameter`, `CellLength`).
 - How well heat-set inserts hold in eTPU is untested: try one in a test piece first.
 - The two M3 screws at the antenna edge sit about 6 mm beside the ESP32 antenna keep-out; nylon screws are the safe choice.

@@ -26,7 +26,7 @@ SCREWS = [(s * P["ScrewX"], P["ScrewY"]) for s in (-1, 1)] + [(s * P["SideScrewX
 App.closeDocument(doc.Name)
 
 printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap", "SpeakerInsert"]
-dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "BatteryReserve", "Speaker", "Amp", "AmpWires",
+dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "Battery", "PowerReserve", "Speaker", "Amp", "AmpWires",
          "Mic", "MicWires", "GY521Wires", "DisplayPlug", "ButtonBoard"]
 report = {}
 for name in printed:
@@ -47,7 +47,7 @@ report["parts_to_front"] = gap("BoardParts", "CubeFront")
 report["parts_to_back"] = gap("BoardParts", "CubeBack")
 report["display_to_retainer"] = gap("Display", "DisplayRetainer")
 report["gy_to_front"] = gap("GY521", "CubeFront")
-for r in ("BatteryReserve", "Speaker", "Amp", "Mic"):
+for r in ("Battery", "Speaker", "Amp", "Mic"):
     report[r] = min(gap(r, "CubeBack"), gap(r, "CubeFront"))
 
 # Sweeps: the front half lifts off (+Z); the GY-521 slides out
@@ -75,7 +75,7 @@ def cyl(d, z0, z1, x, y):
 for x, y in SCREWS:
     shank = cyl(3.0, P["BoardTopZ"] - P["ScrewPostEngage"], P["BoardTopZ"] - P["ScrewPostEngage"] + 12.0, x, y)
     head = cyl(5.5, -39.0, P["BoardTopZ"] - P["ScrewPostEngage"] - 0.01, x, y)
-    for f in ("Board", "BoardParts", "GY521", "BatteryReserve", "Speaker", "Amp", "Mic"):
+    for f in ("Board", "BoardParts", "GY521", "Battery", "Speaker", "Amp", "Mic"):
         assert min(shank.distToShape(S[f])[0], head.distToShape(S[f])[0]) > 0.3, ("screw", x, y, f)
     for part, tool in (("CubeBack", shank), ("CubeBack", head)):
         assert tool.common(S[part]).Volume < TOL, ("screw hole", x, y, part)
@@ -101,7 +101,7 @@ for head, shank in small:
         assert shank.common(S[f]).Volume < TOL, ("M2.5 shank", f)
 report["small_screw_head_gap"] = round(min(h.distToShape(S["CubeFront"])[0] for h, _ in small), 2)
 # The insert with the small speaker and the round speaker use the same collar: each snaps in past the lip.
-for n in ("CubeBack", "BatteryReserve", "Amp", "Board", "BoardParts"):
+for n in ("CubeBack", "Battery", "PowerReserve", "Amp", "Board", "BoardParts"):
     assert S["SpeakerRound"].common(S[n]).Volume < TOL, ("round speaker", n)
 for n in ("SpeakerInsert", "SpeakerRound"):
     m, worst = S[n].copy(), 0.0
@@ -112,11 +112,17 @@ for n in ("SpeakerInsert", "SpeakerRound"):
     assert 5.0 < worst < 60.0, (n, worst)
 report["speaker_lift_overlap"] = round(sweep_free("Speaker", ["CubeBack", "SpeakerInsert"], V(0, 0, 0.5), 16), 4)
 assert report["speaker_lift_overlap"] < TOL
-report["round_speaker_to_battery"] = gap("SpeakerRound", "BatteryReserve")
-report["battery_lift_overlap"] = round(sweep_free("BatteryReserve", ["CubeBack"], V(0, 0, 1.0), 25), 4)
-assert report["battery_lift_overlap"] < TOL
-for n in ("Speaker", "BatteryReserve"):
-    for m in ("Board", "BoardParts", "Speaker", "BatteryReserve"):
+report["round_speaker_to_battery"] = gap("SpeakerRound", "Battery")
+# The cell snaps past the clip lips and leaves upwards, leaning away from the board ledges.
+report["battery_clip_overlap"] = round(sweep_free("Battery", ["CubeBack"], V(0.25, 0, 1.0), 25), 1)
+assert 5.0 < report["battery_clip_overlap"] < 250.0, report["battery_clip_overlap"]
+m = S["Battery"].copy()
+m.translate(V(3.0, 0, 12.0))
+for _ in range(20):
+    m.translate(V(0, 0, 1.0))
+    assert m.common(S["CubeBack"]).Volume < TOL, "battery path"
+for n in ("Speaker", "Battery"):
+    for m in ("Board", "BoardParts", "Speaker", "Battery"):
         assert n == m or S[n].common(S[m]).Volume < TOL, (n, m)
 # Nothing inside may share space with anything else, plugs and wire bends included.
 report["module_gaps"] = {}
@@ -137,8 +143,10 @@ for n, part, step, limit in (("Amp", "CubeBack", V(0, 0, 0.5), 20.0), ("Mic", "C
         worst = max(worst, m.common(S[part]).Volume)
     report[n + "_lip_overlap"] = round(worst, 1)
     assert 0.5 < worst < limit, (n, worst)
-report["speaker_to_battery"] = gap("Speaker", "BatteryReserve")
-report["battery_to_board_parts"] = gap("BatteryReserve", "BoardParts")
+report["speaker_to_battery"] = gap("Speaker", "Battery")
+report["battery_to_board_parts"] = gap("Battery", "BoardParts")
+report["battery_to_board"] = gap("Battery", "Board")
+report["battery_to_amp"] = gap("Battery", "Amp")
 report["plastic_in_front_of_speaker"] = gap("SpeakerRound", "CubeBack")
 # The button cap must travel 0.4 mm inwards without touching the wall, and the board must reach the
 # actuators: cap flange to actuator top gap.

@@ -68,7 +68,7 @@ DEFAULTS = [
     ("INMP441 round board, +X face", None),
     ("MicDiameter", 14.0), ("MicThickness", 1.2), ("MicClearance", 0.2), ("MicY", 0.0), ("MicZ", 19.0),
     ("MicSeat", 2.4), ("MicHole", 3.0), ("MicLip", 0.4),
-    ("Speaker mount on the back face under the battery, for FUET FS28DS0820-H9.4-R01 (LCSC C5156351)", None),
+    ("Speaker mount on the back face, for FUET FS28DS0820-H9.4-R01 (LCSC C5156351)", None),
     ("SpkDiameter", 28.0), ("SpkFlange", 2.0), ("SpkDepth", 9.4), ("SpkSurround", 1.6),
     ("SpkSurroundDiameter", 25.6), ("SpkBasketDiameter", 26.2), ("SpkMagnetDiameter", 21.5), ("SpkMagnetHeight", 2.8),
     ("SpkSeat", 2.4), ("SpkSeatDiameter", 26.0), ("SpkPocketClearance", 0.2),
@@ -79,8 +79,9 @@ DEFAULTS = [
     ("MiniLength", 15.13), ("MiniWidth", 11.39), ("MiniHeight", 3.65), ("MiniClearance", 0.3),
     ("MiniWindowLength", 11.7), ("MiniWindowWidth", 8.0), ("MiniFloor", 1.0), ("MiniFrameWall", 1.6), ("MiniFrameHeight", 2.4),
     ("InsertClearance", 0.1),
-    ("Battery LiPo 103450 (assumed)", None),
-    ("BatLength", 50.0), ("BatWidth", 34.0), ("BatHeight", 10.0), ("BatX", -3.4), ("BatY", -8.2), ("BatGap", 1.0), ("BatClearance", 0.4),
+    ("Battery: 21350 vape cell with tape and tabs, as in the gopro-box of xiao-wio-18650-tube-case", None),
+    ("CellDiameter", 21.5), ("CellLength", 37.0), ("CellClearance", 0.4), ("CellX", -20.2), ("CellY", -2.0), ("CellZ", -17.4),
+    ("CellClipWall", 2.4), ("CellClipAngle", 25.0),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
     ("BtnBoardLength", 38.1), ("BtnBoardWidth", 10.16), ("BtnBoardThickness", 1.6), ("BtnSpacing", 7.62),
     ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 30.48), ("BtnScrewRow", 1.27), ("BtnStandoff", 5.6),
@@ -272,7 +273,7 @@ def back_features(g, back):
         # The front boss takes the full wall here, so the inner lap is interrupted.
         w = p["SideBossWidth"] / 2.0 + p["LapClearance"]
         cuts.append(box(math.copysign(g.a, x), math.copysign(g.q - 1.0, x), y - w, y + w, zs, zs + p["LapHeight"] + 1))
-    for extra in (speaker_features(g), amp_features(g)):
+    for extra in (speaker_features(g), cell_features(g), amp_features(g)):
         adds += extra[0]
         cuts += extra[1]
     for f in adds:
@@ -359,7 +360,7 @@ def front_features(g, front):
 
 
 def speaker_features(g):
-    """Snap-in collar for the speaker on the back face, holes, sound grooves and the battery corners.
+    """Snap-in collar for the speaker on the back face, holes, and sound grooves.
 
     The flange rests on a seat that leaves room for the surround; a lip in the soft plastic snaps over
     the flange. When the cube lies on this face the sound leaves through grooves that run out to the
@@ -390,21 +391,34 @@ def speaker_features(g):
             x = i * p["SpkHolePitch"]
             if math.hypot(x, y) <= rg:
                 cuts.append(cyl(p["SpkHole"] / 2.0, -g.a - 1, -g.q + 0.5, x, y))
-    # Corners that hold the battery above the speaker. It lies along Y and leaves the +X side to the amplifier.
-    z = battery_z(g)
-    lx, ly, c = p["BatWidth"] / 2.0, p["BatLength"] / 2.0, p["BatClearance"]
-    bx, by = p["BatX"], p["BatY"]
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            post = box(bx + sx * (lx - 4.0), bx + sx * (lx + c + 2.0), by + sy * (ly - 4.0), by + sy * (ly + c + 2.0),
-                       -g.q - 1.0, z + 6.0)
-            adds.append(post.cut(box(bx - lx - c, bx + lx + c, by - ly - c, by + ly + c, z, z + 20)))
     return adds, cuts
 
 
-def battery_z(g):
+def cell(g, extra=0.0, d0=0.0, d1=0.0):
+    """The cell lies along Y beside the speaker; extra widens it, d0 and d1 lengthen its ends."""
     p = g.p
-    return -g.q + p["SpkSeat"] + p["SpkDepth"] + p["BatGap"]
+    y0 = p["CellY"] - p["CellLength"] / 2.0
+    return Part.makeCylinder(p["CellDiameter"] / 2.0 + extra, p["CellLength"] + d0 + d1,
+                             V(p["CellX"], y0 - d0, p["CellZ"]), V(0, 1, 0))
+
+
+def cell_features(g):
+    """Two soft clips on the floor that reach past the middle of the cell, and a stop at each end."""
+    p = g.p
+    c = p["CellClearance"]
+    x, z = p["CellX"], p["CellZ"]
+    r = p["CellDiameter"] / 2.0 + c
+    ro = r + p["CellClipWall"]
+    top = z + r * math.sin(math.radians(p["CellClipAngle"]))
+    y0, y1 = p["CellY"] - p["CellLength"] / 2.0, p["CellY"] + p["CellLength"] / 2.0
+    adds = []
+    # Clear of the round speaker's collar bore.
+    for ya, yb in ((-17.5, -13.0), (13.0, y1)):
+        clip = Part.makeCylinder(ro, yb - ya, V(x, ya, z), V(0, 1, 0)).fuse(box(x - ro, x + ro, ya, yb, -g.q - 1.0, z))
+        adds.append(clip.cut(cell(g, c, 5.0, 5.0)).cut(box(-g.a, g.a, ya - 1, yb + 1, top, g.a)))
+    for ya, yb in ((y0 - 2.4, y0 - 0.4), (y1 + 0.4, y1 + 2.4)):
+        adds.append(box(x - 5.0, x + 5.0, ya, yb, -g.q - 1.0, z - 4.0))
+    return adds, []
 
 
 def to_amp_side(p, shape):
@@ -584,9 +598,9 @@ def dummies(g):
         box(-g.q + n1, -g.q + n1 + 1.2, yc - 8, yc + 8, z0 + 4, z0 + p["GyDepth"] - 2)).fuse(
         box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps, z0 + 1.0))
     d["GY521Wires"] = box(-g.q + n1, -g.q + n1 + pt, yc - 8 * 1.27, yc + 8 * 1.27, z0 - ps - wb, z0 - ps)
-    # Battery reserve.
-    lx, ly, z = p["BatWidth"] / 2.0, p["BatLength"] / 2.0, battery_z(g) + 0.02
-    d["BatteryReserve"] = box(p["BatX"] - lx, p["BatX"] + lx, p["BatY"] - ly, p["BatY"] + ly, z, z + p["BatHeight"])
+    d["Battery"] = cell(g)
+    # Kvadrat runs from 5 V and has no charger: room for a charger and 5 V boost module over the speaker.
+    d["PowerReserve"] = box(-6.2, 12.8, -30.0, 6.0, -18.0, -8.0)
     # MAX98357A: terminal down at the speaker end, 7-pin socket up at the wall end.
     hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpX0"], p["AmpX0"] + p["AmpLength"]
     zb = p["AmpBottomZ"] + 0.02

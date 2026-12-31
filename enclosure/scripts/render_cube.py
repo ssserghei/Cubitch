@@ -22,7 +22,7 @@ STYLE = {
     "BoardParts": ((0.35, 0.35, 0.40), 0),
     "Display": ((0.08, 0.08, 0.12), 0),
     "GY521": ((0.15, 0.30, 0.70), 0),
-    "BatteryReserve": ((0.70, 0.70, 0.70), 60),
+    "Battery": ((0.30, 0.65, 0.35), 0),
     "Speaker": ((0.25, 0.25, 0.28), 0),
     "Amp": ((0.80, 0.30, 0.30), 0),
     "Mic": ((0.30, 0.70, 0.70), 0),
@@ -96,12 +96,12 @@ with open(LOG, "w", encoding="utf-8") as log:
             get(n).Placement.Base = V(0, 0, 0)
 
         # Back half with the board, from above.
-        show_only(doc, ("CubeBack", "Board", "BoardParts", "BatteryReserve"))
+        show_only(doc, ("CubeBack", "Board", "BoardParts", "Battery"))
         look(view, (-0.35, 0.45, -0.82))
         snap(view, "back_with_board.png")
 
         # Back half without the board: speaker, battery and the amplifier in its brackets.
-        show_only(doc, ("CubeBack", "Speaker", "SpeakerInsert", "Amp"))
+        show_only(doc, ("CubeBack", "Speaker", "SpeakerInsert", "Battery", "Amp"))
         look(view, (0.55, 0.45, -1.0))
         snap(view, "back_modules.png")
 
@@ -128,7 +128,7 @@ with open(LOG, "w", encoding="utf-8") as log:
         for label, x in (("SecUSB", -14.3), ("SecScrew", 20.0), ("SecSidescrew", 34.9), ("SecButton", -5.3)):
             half = Part.makeBox(200, 200, 200, V(x, -100, -100))
             for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "GY521",
-                      "BatteryReserve", "Speaker", "SpeakerInsert", "Amp", "Mic", "DisplayPlug", "ButtonCap", "ButtonBoard"):
+                      "Battery", "Speaker", "SpeakerInsert", "Amp", "Mic", "DisplayPlug", "ButtonCap", "ButtonBoard"):
                 o = doc.addObject("Part::Feature", label + n)
                 o.Shape = get(n).Shape.common(half)
                 o.ViewObject.ShapeColor = STYLE[n][0]
@@ -139,7 +139,7 @@ with open(LOG, "w", encoding="utf-8") as log:
             snap(view, "section_%s.png" % label[3:].lower(), 1400, 1400)
         # Section through the speaker, along X.
         half = Part.makeBox(200, 200, 200, V(-100, 0, -100))
-        for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "Speaker", "SpeakerInsert", "BatteryReserve"):
+        for n in ("CubeBack", "CubeFront", "DisplayRetainer", "Board", "BoardParts", "Display", "Speaker", "SpeakerInsert", "Battery"):
             o = doc.addObject("Part::Feature", "SecSpeaker" + n)
             o.Shape = get(n).Shape.common(half)
             o.ViewObject.ShapeColor = STYLE[n][0]
