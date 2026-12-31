@@ -27,7 +27,7 @@ SCREWS = [(s * P["ScrewX"], P["ScrewY"]) for s in (-1, 1)] + [(s * P["SideScrewX
 App.closeDocument(doc.Name)
 
 printed = ["CubeBack", "CubeFront", "DisplayRetainer", "ButtonCap", "SpeakerInsert"]
-dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "Battery", "PowerBoard", "PowerWires", "Speaker", "Amp", "AmpWires",
+dummy = ["Board", "BoardParts", "UsbPlug", "Display", "GY521", "Battery", "PowerBoard", "PowerWires", "Switch", "SwitchWires", "Speaker", "Amp", "AmpWires",
          "Mic", "MicWires", "GY521Wires", "DisplayPlug", "ButtonBoard"]
 report = {}
 for name in printed:
@@ -157,6 +157,12 @@ for n, part, step, limit in (("Amp", "CubeBack", V(0, 0, 0.5), 20.0), ("Mic", "C
         worst = max(worst, m.common(S[part]).Volume)
     report[n + "_lip_overlap"] = round(worst, 1)
     assert 0.5 < worst < limit, (n, worst)
+# The switch goes in from outside and stays below the face the cube may lie on.
+report["switch_below_face"] = round(39.0 - S["Switch"].BoundBox.YMax, 2)
+assert report["switch_below_face"] > 0.3
+assert sweep_free("Switch", ["CubeBack"], V(0, 1.0, 0), 20) < TOL, "switch path"
+report["switch_to_case"] = gap("Switch", "CubeBack")
+report["switch_wires_gaps"] = {n: gap("SwitchWires", n) for n in dummy if n != "Switch" and gap("SwitchWires", n) < 8.0}
 report["speaker_to_battery"] = gap("Speaker", "Battery")
 report["battery_to_board_parts"] = gap("Battery", "BoardParts")
 report["battery_to_board"] = gap("Battery", "Board")

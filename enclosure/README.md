@@ -76,11 +76,18 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   | pad `GND` | Kvadrat J2.4 |
   | pad `+3V3` | Kvadrat J2.1, with U4 (AMS1117) removed |
   | cell, through a protection board | XP1: `+Vbat`, `GND` |
-  | amplifier VIN | `+Vbat` at XP1, not the 3.3 V output |
+  | switch, pin 1 | `+Vbat` at XP1 |
+  | switch, pin 2 | plus side of C8 (input of the converter), with R7 (0 Ω) removed |
+  | amplifier VIN | switch, pin 2 |
 
   The board has no over-discharge protection: the converter runs down to about 1.6 V. An unprotected cell
   needs a 1S protection board. R8 = 6.2 kΩ sets a charge current of about 160 mA (1000 V / R8), and the
   cube is fed from the battery side, so it may use that much itself while it charges; 3.3 kΩ gives about 300 mA.
+- **Power switch.** A snap-in rocker switch (bezel 15.12 × 10.57 mm, body 13.18 × 8.41, 16.79 deep in all) sits
+  in the +Y face, opposite the USB-C and below the button edge. Bezel and rocker lie in a pocket 0.6 mm below
+  the face, because the cube may stand on it. A sleeve grips the body; the spring latches snap behind a 1.6 mm
+  panel. In soft eTPU this hold is untested: add hot glue around the body from inside. The switch replaces
+  R7, so it cuts the converter and the amplifier while the charger stays on the cell: the cube charges when off.
 - **Joint.** The halves meet at the board's top surface with a 3 mm lap inside the 2.8 mm wall. Four
   M3 × 12 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
   half: two beyond the antenna edge, two in the 3.2 mm gaps beside the board near the USB side. At
@@ -133,7 +140,8 @@ it shows whether the clearances suit the printer.
 2. Glue the small speaker into its insert, diaphragm down over the window, a bead of hot glue around it.
    Push the insert (or the round speaker) into the collar until the lip snaps over it, wires through the
    notch towards the +X face. Screw them into the amplifier terminal, click the amplifier into its brackets
-   and press the cell into its clips. Then screw the power board onto its two posts, components up: it
+   and press the cell into its clips. Push the switch in from outside, wires first,
+   and fix it with hot glue from inside. Then screw the power board onto its two posts, components up: it
    covers the amplifier and part of the speaker, so it goes in last.
 3. Put the display into its pocket, tail towards the USB side, fold the FPC through the retainer slot
    and screw the retainer on.
@@ -167,6 +175,8 @@ the front half lifting off, and the four M3 screws clearing the board. It is not
 - The GY-521 is held by its rails only; a drop of glue may be needed.
 - The button cap rattles about 0.3 mm when not pressed; a softer feel needs a test print.
 - Measure the power board: thickness 1.6 mm (`PwrThickness`) is assumed, the height of its connectors is typical.
+- Test the switch seat in a small test piece. The bezel thickness and rocker height (`SwBezelThickness`, `SwRockerHeight`)
+  were scaled from a photo.
 - Decide on cell protection and on R8 (see Power wiring).
 - Measure the cell (`CellDiameter`, `CellLength`).
 - How well heat-set inserts hold in eTPU is untested: try one in a test piece first.

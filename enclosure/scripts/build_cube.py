@@ -85,6 +85,10 @@ DEFAULTS = [
     ("Charger and 3.3 V buck-boost board PCB_LED_G031J, on two posts over the amplifier", None),
     ("PwrDiameter", 30.0), ("PwrThickness", 1.6), ("PwrHolePitch", 25.4), ("PwrX", 15.4), ("PwrBottomZ", -12.0),
     ("PwrPostDiameter", 6.5), ("PwrHeader", 8.6),
+    ("Rocker power switch in the +Y face, 15.12 x 10.57 mm bezel", None),
+    ("SwX", 0.0), ("SwZ", -15.0), ("SwBezelLength", 15.12), ("SwBezelWidth", 10.57), ("SwBezelThickness", 1.6),
+    ("SwBodyLength", 13.18), ("SwBodyWidth", 8.41), ("SwBodyDepth", 7.9), ("SwPinDepth", 13.4), ("SwRockerHeight", 3.4),
+    ("SwRecess", 4.0), ("SwClearance", 0.1), ("SwPanel", 1.6), ("SwLatchRoom", 1.8), ("SwWall", 2.0),
     ("Button board (perfboard, 2 x tact 6x6x5)", None),
     ("BtnBoardLength", 38.1), ("BtnBoardWidth", 10.16), ("BtnBoardThickness", 1.6), ("BtnSpacing", 7.62),
     ("BtnSwitchHeight", 5.0), ("BtnScrewSpacing", 30.48), ("BtnScrewRow", 1.27), ("BtnStandoff", 5.6),
@@ -276,7 +280,7 @@ def back_features(g, back):
         # The front boss takes the full wall here, so the inner lap is interrupted.
         w = p["SideBossWidth"] / 2.0 + p["LapClearance"]
         cuts.append(box(math.copysign(g.a, x), math.copysign(g.q - 1.0, x), y - w, y + w, zs, zs + p["LapHeight"] + 1))
-    for extra in (speaker_features(g), cell_features(g), amp_features(g), power_features(g)):
+    for extra in (speaker_features(g), cell_features(g), amp_features(g), power_features(g), switch_features(g)):
         adds += extra[0]
         cuts += extra[1]
     for f in adds:
@@ -479,6 +483,43 @@ def power_features(g):
     return adds, cuts
 
 
+def switch_box(g, hx, hz, d0, d1):
+    """Box centred on the power switch, d = depth from the outer +Y face."""
+    p = g.p
+    return box(p["SwX"] - hx, p["SwX"] + hx, g.a - d1, g.a - d0, p["SwZ"] - hz, p["SwZ"] + hz)
+
+
+def switch_features(g):
+    """Recessed seat for a snap-in rocker switch in the +Y face, opposite the USB-C side.
+
+    The rocker stays below the face, so the cube can lie on it. Soft plastic alone holds spring latches
+    badly: a sleeve grips the long sides of the body over its whole depth, and the latches at the short
+    ends snap behind a thin panel.
+    """
+    p = g.p
+    c, w, seat = p["SwClearance"], p["SwWall"], p["SwRecess"]
+    bx, bz = p["SwBezelLength"] / 2.0 + 0.2, p["SwBezelWidth"] / 2.0 + 0.2
+    hx, hz = p["SwBodyLength"] / 2.0 + c, p["SwBodyWidth"] / 2.0 + c
+    end = seat + p["SwBodyDepth"]
+    ox, oz = max(bx, hx + p["SwLatchRoom"]) + w, bz + w
+    block = switch_box(g, ox, oz, g.t - 1.0, end)
+    # The half prints on its back face: a 45 deg gusset carries the block.
+    z0, y0, y1 = p["SwZ"] - oz, g.a - end, g.q + 1.0
+    pts = [V(p["SwX"] - ox, y0, z0), V(p["SwX"] - ox, y1, z0), V(p["SwX"] - ox, y1, z0 - (y1 - y0))]
+    block = block.fuse(Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(V(2 * ox, 0, 0)))
+    block = block.common(rounded_cube(g.a - 1.0, g.rs - 1.0))
+    # Finger room: the pocket flares at 45 deg from the top of the bezel to the face.
+    d = seat - p["SwBezelThickness"]
+    def rect(e, depth):
+        y = g.a - depth
+        q = [V(p["SwX"] + s * (bx + e), y, p["SwZ"] + t * (bz + e)) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        return Part.makePolygon(q + [q[0]])
+    flare = Part.makeLoft([rect(0.0, d), rect(d + 1.0, -1.0)], True, True)
+    cuts = [switch_box(g, bx, bz, d - 0.01, seat), flare, switch_box(g, hx, hz, seat - 0.1, end + 1.0),
+            switch_box(g, hx + p["SwLatchRoom"], 3.5, seat + p["SwPanel"], end + 1.0)]
+    return [block], cuts
+
+
 def mic_features(g):
     """Snap-in collar for the round microphone board on the +X wall, solder side to the wall."""
     p = g.p
@@ -645,6 +686,13 @@ def dummies(g):
     pwr = pwr.fuse(box(x - 3.2, x + 11.5, y - 6.0, y + 6.0, zb - 1.8, zb))
     d["PowerBoard"] = pwr
     d["PowerWires"] = turned(box(3.05, 9.0, -2.1, 2.1, zt + 0.2, zt + 3.5), 210, -10.6, -6.1)
+    # Rocker switch: bezel and rocker, body, two pins with their wires.
+    seat = p["SwRecess"] - 0.02
+    d["Switch"] = switch_box(g, p["SwBezelLength"] / 2.0, p["SwBezelWidth"] / 2.0, seat - p["SwBezelThickness"], seat).fuse(
+        switch_box(g, 5.0, 3.0, seat - p["SwRockerHeight"], seat)).fuse(
+        switch_box(g, p["SwBodyLength"] / 2.0, p["SwBodyWidth"] / 2.0, seat, seat + p["SwBodyDepth"])).fuse(
+        switch_box(g, 4.0, 2.0, seat, seat + p["SwPinDepth"]))
+    d["SwitchWires"] = switch_box(g, 5.0, 2.0, seat + p["SwPinDepth"], seat + p["SwPinDepth"] + 3.0)
     # MAX98357A: terminal down at the speaker end, 7-pin socket up at the wall end.
     hw, y0, y1 = p["AmpWidth"] / 2.0, p["AmpX0"], p["AmpX0"] + p["AmpLength"]
     zb = p["AmpBottomZ"] + 0.02
