@@ -20,7 +20,7 @@ built by script. Status: first model, checked against envelope dummies only. **N
   <img src="renders/section_button.png" width="30%" alt="Section through the button">
 </p>
 <p>
-  <img src="renders/speaker_grille.png" width="32%" alt="Sound holes on the +X face">
+  <img src="renders/speaker_grille.png" width="32%" alt="Sound holes and grooves on the back face">
   <img src="renders/section_speaker.png" width="32%" alt="Section through the speaker">
 </p>
 
@@ -33,18 +33,22 @@ Axes: origin at the centre, +Z is the display face, the USB-C is on the -Y face.
   must stay inside the sphere. Corner clearance to the sphere is about 1.4 mm; a vertical pin header
   on J2 (11 mm tall) would leave 0.7 mm.
 - **Back half (`CubeBack`)** carries the board on wall ledges, with lips that locate its edges and two
-  stops beyond the antenna edge that hold it against the USB wall. Below the board is free space:
-  the reserve shown is a 103450 LiPo (50 × 34 × 10).
+  stops beyond the antenna edge that hold it against the USB wall. The battery and the speaker sit
+  below the board.
 - **Front half (`CubeFront`)**: display window Ø33.4 with a 45° outer chamfer, pocket for the glass
   (Ø35.6 × 1.5) and its FPC tail towards the USB side. Four tabs press the board onto the ledges.
   **GY-521** slides into rails on the inside of the -X face, parallel to it, so the MPU6050 axes match
   the cube faces. Reserves for the MAX98357A and the INMP441 are drawn as dummies;
   they have no openings or mounts yet.
-- **Speaker FUET FS28DS0820-H9.4-R01** (LCSC C5156351, 8 Ω 2 W, Ø28 × 11 mm) snaps into a collar on the
-  inside of the +X face, cone outwards, solder tags towards the board. The flange rests on a seat, the
-  surround has 0.6 mm of free travel, and a soft lip (Ø27) holds the flange. In front of it the wall is
-  2 mm thick with 37 sound holes Ø2. Sizes are from the datasheet; the flange thickness (`SpkFlange`,
-  2.0 mm) is not given there and was scaled from its drawing.
+- **Speaker FUET FS28DS0820-H9.4-R01** (LCSC C5156351, 8 Ω 2 W, Ø28 × 11 mm) snaps into a collar in
+  the middle of the back face, under the battery, cone outwards. The cube stands on a side with the
+  display towards the user, so the sound leaves at the rear. The flange rests on a seat, the surround
+  has 0.8 mm of free travel, and a soft lip (Ø27) holds the flange. Sound holes Ø3 open into four
+  grooves (4.4 mm wide, 1.6 mm deep) that run out to the rounded edge, so the holes are not sealed
+  when the cube lies display up. Sizes are from the datasheet; the flange thickness (`SpkFlange`, 2.0 mm) is
+  not given there and was scaled from its drawing.
+- **Battery.** Four corner posts hold a 103450 LiPo (50 × 34 × 10 mm, assumed) 1 mm above the speaker
+  magnet; about 11.7 mm stays free up to the board. Nothing holds it down yet.
 - **Joint.** The halves meet at the board's top surface with a 3 mm lap inside the 2.8 mm wall. Four
   M3 × 12 screws enter from behind (heads in Ø6.2 counterbores) into threaded inserts in the front
   half: two beyond the antenna edge, two in the 3.2 mm gaps beside the board near the USB side. At
@@ -69,12 +73,12 @@ checked that each mesh is a closed solid. Not sliced yet.
 
 | File | Orientation | Supports |
 |---|---|---|
-| `cubitch_back.stl` | back face down | none expected: the sphere leaves the face at about 47° from vertical; ledges are chamfered 45° |
+| `cubitch_back.stl` | back face down | none expected: the sphere leaves the face at about 47° from vertical; ledges are chamfered 45°; the sound grooves are 4.4 mm bridges |
 | `cubitch_front.stl` | display face down | none expected: same sphere angle, the window chamfer prints as a 45° overhang |
 | `cubitch_display_retainer.stl` | flat | none |
 | `cubitch_button_cap.stl` | flange down | none |
 
-About 99 cm³ of plastic in total, so roughly 110–120 g with solid walls. Print the retainer first:
+About 100 cm³ of plastic in total, so roughly 110–120 g with solid walls. Print the retainer first:
 it shows whether the clearances suit the printer.
 
 ## Hardware
@@ -90,8 +94,8 @@ it shows whether the clearances suit the printer.
 ## Assembly
 
 1. Melt all ten inserts into the front half, flush with the plastic.
-2. Solder wires to the speaker and push it into its collar from inside until the lip snaps over the
-   flange. Do this before the display ring goes in.
+2. Solder wires to the speaker and push it into its collar in the back half until the lip snaps over
+   the flange, wires through the notch towards the USB side. Put the battery on its four posts.
 3. Put the display into its pocket, tail towards the USB side, fold the FPC through the retainer slot
    and screw the retainer on.
 4. Drop the button cap into its hole from inside and screw the button board on, switches outwards.
@@ -120,6 +124,6 @@ the front half lifting off, and the four M3 screws clearing the board. It is not
 - Measure the GY-521 (`GyLength`, `GyWidth`): 21.2 × 16.4 mm is assumed. It is held by its rails
   only; a drop of glue may be needed.
 - The button cap rattles about 0.3 mm when not pressed; a softer feel needs a test print.
-- Opening for the microphone, and mounts for the amplifier, mic and battery.
+- Opening for the microphone, mounts for the amplifier and mic, and something to hold the battery down.
 - How well heat-set inserts hold in eTPU is untested: try one in a test piece first.
 - The two M3 screws at the antenna edge sit about 6 mm beside the ESP32 antenna keep-out; nylon screws are the safe choice.

@@ -113,7 +113,7 @@ with open(LOG, "w", encoding="utf-8") as log:
 
         # Speaker face with the sound holes.
         show_only(doc, PARTS + ("Display",))
-        look(view, (-0.85, 0.35, -0.4))
+        look(view, (-0.5, 0.45, 0.75))
         snap(view, "speaker_grille.png")
 
         # Sections through the USB-C (X = UsbX) and through the screw (X = ScrewX).

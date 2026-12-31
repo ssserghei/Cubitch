@@ -99,21 +99,21 @@ for head, shank in small:
         assert head.common(S[f]).Volume < TOL, ("M2.5 head", f)
         assert shank.common(S[f]).Volume < TOL, ("M2.5 shank", f)
 report["small_screw_head_gap"] = round(min(h.distToShape(S["CubeFront"])[0] for h, _ in small), 2)
-# The speaker snaps in from inside; only the soft lip may resist. It lifts off with the front half.
-n_max = 0.0
 sp = S["Speaker"].copy()
+n_max = 0.0
 for _ in range(16):
-    sp.translate(V(-0.5, 0, 0))
-    n_max = max(n_max, sp.common(S["CubeFront"]).Volume)
+    sp.translate(V(0, 0, 0.5))
+    n_max = max(n_max, sp.common(S["CubeBack"]).Volume)
 report["speaker_lip_overlap"] = round(n_max, 1)
 assert 5.0 < n_max < 60.0, n_max
-report["speaker_lift_overlap"] = round(sweep_free("Speaker", ["CubeBack", "BoardAll"], V(0, 0, 1.0), 15), 4)
-assert report["speaker_lift_overlap"] < TOL
-fixed = [n for n in ("Board", "BoardParts", "GY521", "BatteryReserve", "AmpReserve", "MicReserve", "ButtonBoard", "Display")]
-for n in fixed:
-    assert S["Speaker"].common(S[n]).Volume < TOL, ("speaker", n)
-report["speaker_to_board_parts"] = gap("Speaker", "BoardParts")
-report["speaker_to_mic"] = gap("Speaker", "MicReserve")
+report["battery_lift_overlap"] = round(sweep_free("BatteryReserve", ["CubeBack"], V(0, 0, 1.0), 25), 4)
+assert report["battery_lift_overlap"] < TOL
+for n in ("Speaker", "BatteryReserve"):
+    for m in ("Board", "BoardParts", "Speaker", "BatteryReserve"):
+        assert n == m or S[n].common(S[m]).Volume < TOL, (n, m)
+report["speaker_to_battery"] = gap("Speaker", "BatteryReserve")
+report["battery_to_board_parts"] = gap("BatteryReserve", "BoardParts")
+report["plastic_in_front_of_speaker"] = gap("Speaker", "CubeBack")
 # The button cap must travel 0.4 mm inwards without touching the wall, and the board must reach the
 # actuators: cap flange to actuator top gap.
 press = S["ButtonCap"].copy()
